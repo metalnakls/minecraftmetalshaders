@@ -23,7 +23,7 @@ Unwired upstream modules including PTGI are reference sources only.
 Run `cargo test --locked --profile fast --lib` and
 `cargo test --locked --profile fast --tests -- --ignored --test-threads=1`
 for isolated checks. The MCR launcher builds the actual native entry with
-`./dev mods metal_shaders` against the pinned SDK. No shared mixins are used.
+`./dev mods metal_shaders` against the pinned SDK. The small mesh adapters in `src/mesh/` run on streamed and immediate uploads before GPU submission. They share Horizon’s upload types with Continuity. A mesh adapter change requires a hook rebuild. Pure shader edits reuse the existing hook.
 The signed application authorizes the hash of each library. Restage and sign
 the local bundle after a library update. No live library replacement is supported.
 

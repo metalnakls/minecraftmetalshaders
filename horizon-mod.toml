@@ -11,3 +11,35 @@ capabilities = ["registries"]
 game = "26.3"
 horizon = "708857853d60e5bfe9c7f9cee0e7ede2a63807f3"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[[native.module]]
+id = "water_light"
+file = "crates/horizon-client/src/game.rs"
+name = "metal_water_light"
+source = "src/mesh/light.rs"
+
+[[native.mixin]]
+id = "streamed_water"
+target = "horizon_client::game::world_update::Game<'_>::update_world"
+kind = "MODIFY_EXPRESSION_VALUE"
+selector = "self.advance_chunk_streaming()"
+require = 1
+ordinal = 0
+helper = "src/mesh/streamed.rs"
+bindings = [
+    { name = "batch", ty = "(Uploads, Vec<Arc<horizon_client::chunk::Chunk>>)", value = "$value" },
+    { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
+
+[[native.mixin]]
+id = "immediate_water"
+target = "horizon_client::game::world_update::Game<'_>::flush_immediate_meshes"
+kind = "MODIFY_EXPRESSION_VALUE"
+selector = "self.streaming.mesh_immediate(&mut self.world, mode, &nearby)"
+require = 1
+ordinal = 0
+helper = "src/mesh/immediate.rs"
+bindings = [
+    { name = "uploads", ty = "Uploads", value = "$value" },
+    { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
