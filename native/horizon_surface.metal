@@ -166,6 +166,18 @@ static float hzShadow(float3 p, float3 n, float2 pixel, float fallback, constant
     return mix(light, fallback, fade);
 }
 
+// The host clamps individual sprites. Across a tiled face that would extend
+// the last texel into every anisotropic tap beyond the wrap. Match the far
+// terrain mip footprint and filter across both sides of the repeating tile.
+static float4 hzSprite(texture2d_array<float> atlas, sampler host, float2 uv,
+                       uint index, float2 dx, float2 dy, bool tiled, float2 size) {
+    if (!tiled) return atlas.sample(host, uv, index, gradient2d(dx, dy));
+    constexpr sampler tile(address::repeat, filter::linear, mip_filter::linear);
+    float2 x = dx * size, y = dy * size;
+    float lod = 0.5 * log2(max(1.0, max(dot(x, x), dot(y, y))));
+    return atlas.sample(tile, uv, index, level(lod));
+}
+
 template<bool translucent, bool opaque>
 static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
     uint layer = in.layer & 0x7fffu;
@@ -192,14 +204,14 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
     uv = (boundary + clamp((coord - boundary) / footprint, -0.5f, 0.5f)) / spriteSize;
     float4 texel;
     switch (layer / HZ_SPRITE_SPLIT) {
-        case 0: texel = a0.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 1: texel = a1.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 2: texel = a2.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 3: texel = a3.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 4: texel = a4.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 5: texel = a5.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        case 6: texel = a6.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
-        default: texel = a7.sample(atlasSampler, uv, index, gradient2d(dx, dy)); break;
+        case 0: texel = hzSprite(a0, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 1: texel = hzSprite(a1, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 2: texel = hzSprite(a2, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 3: texel = hzSprite(a3, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 4: texel = hzSprite(a4, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 5: texel = hzSprite(a5, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        case 6: texel = hzSprite(a6, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
+        default: texel = hzSprite(a7, atlasSampler, uv, index, dx, dy, farFace, spriteSize); break;
     }
     float alpha = texel.a;
     bool fluid = (in.look & 8u) != 0u;

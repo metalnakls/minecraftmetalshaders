@@ -134,6 +134,7 @@ struct Out {
  @location(10) @interpolate(flat) fade: u32,
  @location(12) base: vec3<f32>, @location(13) displaced: f32, @location(14) @interpolate(flat) normal: vec3<f32>,
 }
+override PAN: f32 = -1.0;
 override WATER: u32 = 0u;
 override SKY: f32 = 1.0;
 override BAKED_SHADE: f32 = 1.0;
@@ -151,10 +152,15 @@ override BAKED_SHADE: f32 = 1.0;
      o.look = 2u << 4u;
      o.tint = vec4(biome * (0.8 * BAKED_SHADE), 0.8);
  }
+ if PAN >= 0.0 {
+     o.layer = 2048u;
+     o.look |= 129u;
+     o.uv = vec2(uv.x * 4.0 - 0.125 + PAN, uv.y * 0.125);
+ }
  return o;
 }
 "#.into()) });
-    let pipe = |water, shade, opaque, sky| {
+    let fixture = |water, shade, opaque, sky, pan| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&layout),
@@ -162,7 +168,7 @@ override BAKED_SHADE: f32 = 1.0;
                 module: &vertex,
                 entry_point: Some("fixture"),
                 compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("WATER", f64::from(water)), ("BAKED_SHADE", shade), ("SKY", sky)],
+                    constants: &[("WATER", f64::from(water)), ("BAKED_SHADE", shade), ("SKY", sky), ("PAN", pan)],
                     ..Default::default()
                 },
                 buffers: &[],
@@ -190,6 +196,7 @@ override BAKED_SHADE: f32 = 1.0;
             cache: None,
         })
     };
+    let pipe = |w, s, o, l| fixture(w, s, o, l, -1.0);
     let solid = pipe(false, 1.0, false, 1.0);
     let shade_in_vertex_color = pipe(false, 0.5, false, 1.0);
     let water = pipe(true, 1.0, false, 1.0);
@@ -267,6 +274,37 @@ override BAKED_SHADE: f32 = 1.0;
     let depth_view = depth.create_view(&Default::default());
     let near_depth = device.create_texture(&depth_descriptor);
     let near_view = near_depth.create_view(&Default::default());
+    // A repeating sprite with alternating columns has a flat 50% mip chain.
+    // Pan a four-texel footprint across the wrap at a shallow viewing angle.
+    let stripes = device.create_texture(&wgpu::TextureDescriptor {
+        label: None, size, mip_level_count: 5, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for mip in 0..5 {
+        let side = 16 >> mip;
+        let pixels: Vec<u8> = (0..side * side).flat_map(|i| {
+            let v = if mip > 0 { 128 } else if i % 2 == 0 { 0 } else { 255 };
+            [v, v, v, 255]
+        }).collect();
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { mip_level: mip, ..stripes.as_image_copy() },
+            &pixels,
+            wgpu::TexelCopyBufferLayout { bytes_per_row: Some(side * 4), ..Default::default() },
+            wgpu::Extent3d { width: side, height: side, ..size },
+        );
+    }
+    let striped_view = stripes.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(array), ..Default::default()
+    });
+    let atlas = device.create_sampler(&wgpu::SamplerDescriptor {
+        min_filter: wgpu::FilterMode::Linear,
+        mag_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: 4,
+        ..Default::default()
+    });
     let filtering = device.create_sampler(&Default::default());
     let comparing = device.create_sampler(&wgpu::SamplerDescriptor {
         compare: Some(wgpu::CompareFunction::LessEqual),
@@ -285,8 +323,10 @@ override BAKED_SHADE: f32 = 1.0;
         entries0.push(wgpu::BindGroupEntry {
             binding: item.binding,
             resource: match item.binding {
-                2 | 4 => wgpu::BindingResource::Sampler(&filtering),
-                1 | 5..=11 => wgpu::BindingResource::TextureView(&array_view),
+                2 => wgpu::BindingResource::Sampler(&atlas),
+                4 => wgpu::BindingResource::Sampler(&filtering),
+                5 => wgpu::BindingResource::TextureView(&striped_view),
+                1 | 6..=11 => wgpu::BindingResource::TextureView(&array_view),
                 _ => wgpu::BindingResource::TextureView(&image_view),
             },
         });
@@ -331,6 +371,7 @@ override BAKED_SHADE: f32 = 1.0;
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
+    let clock = std::cell::Cell::new(0.0);
     let rain = std::cell::Cell::new(0.0);
     let radius = std::cell::Cell::new(0.0);
     let submerged = std::cell::Cell::new(None);
@@ -361,6 +402,7 @@ override BAKED_SHADE: f32 = 1.0;
             ..Default::default()
         };
         f.mods[6][2..].copy_from_slice(&[100.0, 200.0]);
+        f.mods[7][0] = clock.get();
         f.mods[7][3] = 4.0;
         f.mods[0] = [
             light.direction[0],
@@ -617,7 +659,20 @@ override BAKED_SHADE: f32 = 1.0;
     };
     let day = run(0.0, &solid, 0.2, 1.0, true, false, [0.0; 2]);
     let room = pipe(false, 1.0, false, 0.0);
-    let draw = |p| run(0.0, p, 0.2, 1.0, true, false, [0.0; 2]);
+    let draw = |p: &wgpu::RenderPipeline| run(0.0, p, 0.2, 1.0, true, false, [0.0; 2]);
+    let pan = |offset| draw(&fixture(false, 1.0, true, 1.0, offset));
+    let samples = [0.999, 1.0, 1.001, 1.5].map(pan);
+    eprintln!("seam {samples:?}");
+    let wave = draw(&water);
+    clock.set(1.0);
+    let next = draw(&water);
+    clock.set(0.0);
+    eprintln!("motion {wave:?} {next:?}");
+    assert_eq!(wave, draw(&water));
+    assert_ne!(wave, next);
+    for value in samples {
+        assert!((value[1] - samples[3][1]).abs() < 0.003, "{samples:?}");
+    }
     let indoors = draw(&room);
     rain.set(1.0);
     assert_eq!(indoors, draw(&room), "rain changed unlit stone");
