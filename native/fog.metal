@@ -144,6 +144,12 @@ static float3 fogSampleLight(float tauL, float d, float h, float mu, float st, c
 	// medium's shadowed side blue-grey instead of black.
 	float over = 1.0 - h;
 	float3 amb = p.ambBottom.rgb * p.light.w * (exp(-d * over * 8.0) * (0.55 + 0.45 * h) + p.ambBottom.w * exp(-d * h * 4.0));
+	// The narrow cloud highlight repeats in every scattering octave.
+	// At low sun it can outshine the scene even in front of opaque terrain.
+	// Compress only the directional peak, preserving fog density and sky fill.
+	float lowSun = 1.0 - smoothstep(0.06, 0.32, abs(p.sunDir.y));
+	float peak = max(ms - 0.08, 0.0);
+	ms = min(ms, 0.08) + peak / (1.0 + 4.0 * lowSun * peak);
 	return p.light.rgb * ms + amb;
 }
 

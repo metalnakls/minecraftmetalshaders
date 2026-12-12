@@ -704,7 +704,12 @@ fn native_sky_survives_the_world_attachment_load() {
     let projection = Mat4::perspective_infinite_reverse_rh(1.0, 1.0, 0.05);
     let camera = Mat4::look_to_rh(Vec3::ZERO, Vec3::new(0.0, 0.8660254, 0.5), Vec3::Y);
     let look = ToneLook::epic(0.0, 0.0, 4.0, 0.0, 100, 1.0, 1.0);
+    let village = std::cell::Cell::new(false);
     let mut read = |angle, linear, overlay: Option<metal_shaders::AtmosphereOverlay>, depth_value, aurora| {
+        let camera = if village.get() {
+            let sun = SceneSky::new(angle, 0.0, 0.0).sun();
+            Mat4::look_to_rh(Vec3::ZERO, Vec3::from_array(sun), Vec3::Y)
+        } else { camera };
         let sky = SceneSky::new(angle, 0.0, 0.0).with_aurora(aurora, 50.0).with_camera([0.0, 68.0, 0.0]).with_view(
             projection.to_cols_array(),
             (projection * camera).inverse().to_cols_array(),
@@ -754,7 +759,21 @@ fn native_sky_survives_the_world_attachment_load() {
             },
             texture.size(),
         );
-        queue.submit([before.finish(), native].into_iter().chain(overlay).chain([after.finish()]));
+        // A shaded wall in front of the sun isolates the fog from the HDR sky.
+        let wall = village.get().then(|| {
+            let mut wall = device.create_command_encoder(&Default::default());
+            drop(wall.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view, resolve_target: None, depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })], ..Default::default()
+            }));
+            wall.finish()
+        });
+        queue.submit([before.finish(), native].into_iter().chain(wall).chain(overlay).chain([after.finish()]));
         buffer.map_async(wgpu::MapMode::Read, .., |result| result.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let bytes = buffer.get_mapped_range(..).unwrap();
@@ -797,6 +816,20 @@ fn native_sky_survives_the_world_attachment_load() {
     };
     let fogged = read(0.0, true, Some(fog), 0.0, 0.0);
     assert!(fogged.is_finite() && (fogged - day).abs() > 0.01, "no fog in fixture: {fogged}, clear {day}");
+    village.set(true);
+    let mut dusk = fog;
+    let light = SceneSky::new(88.0, 0.0, 0.0).lighting();
+    dusk.fog.light[..3].copy_from_slice(&light.direct);
+    dusk.fog.ambient[..3].copy_from_slice(&light.ambient_up);
+    dusk.fog.sun[..3].copy_from_slice(&light.direction);
+    dusk.fog.shape[0] = 0.13 * 0.12;
+    dusk.fog.noise[3] = 0.72;
+    let sunward = read(88.0, true, Some(dusk), 0.05 / 64.0, 0.0);
+    dusk.fog.light[..3].fill(0.0);
+    let ambient = read(88.0, true, Some(dusk), 0.05 / 64.0, 0.0);
+    eprintln!("fog red {sunward} ambient {ambient} direct {:?}", light.direct);
+    assert!(sunward > ambient && sunward - ambient < light.direct[0] * 0.5);
+    village.set(false);
     let sky_arc = read(0.0, true, Some(bow), 0.0, 0.0);
     let near_geometry = read(0.0, true, Some(bow), 1.0, 0.0);
     let painted = read(0.0, true, Some(paint), 0.0, 0.0);
