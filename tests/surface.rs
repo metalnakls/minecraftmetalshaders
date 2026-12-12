@@ -144,6 +144,7 @@ override BAKED_SHADE: f32 = 1.0;
  o.clip = vec4(uv * 2.0 - 1.0, 0.5, 1.0); o.uv = uv;
  o.tint = vec4(1.0); o.light = vec2(0.0, SKY); o.lightmap = vec3(1.0);
  o.position = vec3(uv.x * 8.0 - 4.0, -2.0, -4.0 - uv.y * 8.0);
+ if PAN == -2.0 { o.position.y = 2.0; }
  o.base = o.position; o.spherical = length(o.position); o.cylindrical = o.spherical;
  o.look = WATER << 3u;
  if WATER == 0u {
@@ -374,6 +375,7 @@ override BAKED_SHADE: f32 = 1.0;
     let clock = std::cell::Cell::new(0.0);
     let rain = std::cell::Cell::new(0.0);
     let radius = std::cell::Cell::new(0.0);
+    let fog_color = std::cell::Cell::new([0.01, 0.02, 0.9]);
     let submerged = std::cell::Cell::new(None);
     let run = |angle,
                pipeline: &wgpu::RenderPipeline,
@@ -438,7 +440,7 @@ override BAKED_SHADE: f32 = 1.0;
             f.mods[7][2] = if clear { -1.0 } else { 0.0 };
             f.mods[1][3] = -8.0;
             f.mods[2][3] = 32.0;
-            f.fog_color = [0.01, 0.02, 0.9];
+            f.fog_color = fog_color.get();
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -693,6 +695,17 @@ override BAKED_SHADE: f32 = 1.0;
     let blue = run(0.0, &solid, 0.2, 1.0, true, false, [0.0; 2]);
     submerged.set(Some(true));
     let clear = run(0.0, &solid, 0.2, 1.0, true, false, [0.0; 2]);
+    // Grazing view from below. A missed reflection must not restore biome blue.
+    let below = fixture(true, 1.0, false, 1.0, -2.0);
+    rain.set(1.0);
+    let from_below = draw(&below);
+    fog_color.set([0.9, 0.02, 0.01]);
+    assert_eq!(from_below, draw(&below));
+    submerged.set(Some(false));
+    let colored = draw(&below);
+    fog_color.set([0.01, 0.02, 0.9]);
+    assert_ne!(colored, draw(&below));
+    rain.set(0.0);
     submerged.set(None);
     assert!(clear[2] < blue[2], "clear={clear:?}, blue={blue:?}");
     assert!((clear[1] / day[1] - 1.0).abs() < 0.05);

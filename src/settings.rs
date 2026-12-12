@@ -797,7 +797,7 @@ pub fn from_properties(properties: &horizon_java_properties::Properties) -> Look
         &["natural", "blue", "turquoise", "green", "clear"],
         if fantasy_profile { 2 } else { 0 },
     );
-    let hex = [0u32, 0x3F76E4, 0x43D5EE, 0x4C9E7A, 0x8CE6F5][water];
+    let hex = [0u32, 0x3F76E4, 0x43D5EE, 0x4C9E7A, 0xFFFFFF][water];
     let linear = |shift: u32| {
         let c = ((hex >> shift) & 255) as f32 / 255.0;
         if c <= 0.04045 {
@@ -1020,6 +1020,7 @@ mod tests {
             let file = format!("mcopt.shade.water.color={name}");
             let profile = from_properties(&Properties::load_file(file.as_bytes()).unwrap());
             assert_eq!(profile.clear_water, clear);
+            assert_eq!(profile.surface[2] == [1.0; 4], clear);
         }
     }
 

@@ -310,7 +310,10 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         w.cave = half4(smoothstep(0.3, 0.8, in.light.x) * sl.waterShadow.w, cave, cave * 0.5, sl.bloom.w);
         w.lit = hzLit2(half3(1.0), half3(0.0, 1.0, 0.0), half(in.light.y), half(in.light.x), half(visibility), false, false, sf, sl);
         w.dxz = float4(dp.xz, dq.xz); w.exposure = 1.0; w.prevExposure = 1.0;
-        w.look = &sl; w.fog = float3(frame.fog_color);
+        w.look = &sl;
+        // Outside Snell's window an SSR miss reflects the dimly lit bed.
+        // Biome fog is saturated blue even with the Clear preset selected.
+        w.fog = clearWater ? w.lit * 0.18 : float3(frame.fog_color);
         if (n.y > 0.5 || (n.y < -0.5 && frame.eye_in == 1u)) {
             w.detail = shadeWaterDetailIn(w, sf, detail);
         }
