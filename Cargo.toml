@@ -1,0 +1,36 @@
+[package]
+name = "metal_shaders"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+
+[dependencies]
+horizon-native-metal-bloom = { path = "../horizon/crates/horizon-native-metal-bloom" }
+horizon-shader-api = { path = "../horizon/crates/horizon-shader-api" }
+horizon-java-properties = { path = "../horizon/crates/horizon-java-properties" }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "metal", "parking_lot", "wgsl"] }
+log = "0.4"
+glam = "0.30"
+
+bytemuck = "1"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+pollster = "0.4"
+half = "2"
+naga = { version = "30", features = ["wgsl-in"] }
+
+[patch.crates-io]
+wgpu-hal = { path = "../horizon/third_party/wgpu-hal" }
+naga = { path = "../horizon/third_party/naga" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mcr_native)'] }
+
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

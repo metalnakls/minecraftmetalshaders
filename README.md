@@ -1,3 +1,34 @@
+## Horizon native mod
+
+The Rust branch builds the macOS client mod `metal_shaders`. The Java project below
+is retained for reference. Build from the mod root with a matching `../horizon`
+checkout and the project compiler. Reuse MCR's target directory.
+
+1. `upstream/REVISION` pins the unmodified mcopt resources. Import runtime MSL,
+   the PTGI source list, profiles and notices in one independent commit.
+2. `src/entry.rs` registers the versioned Horizon provider. The SDK and compiler
+   must match the game. `src/sources.rs` assembles shader modules. `src/settings.rs`
+   owns the option pages and interprets the Java properties and Horizon overrides.
+   `src/` records the Metal passes with the host's WGPU devices, textures and
+   encoders. `native/bridge.m` and `native/clouds.m` encode native passes.
+3. `native/horizon_*.metal` holds local lighting, sky, surface and reflection
+   adjustments. `build.rs` applies the wave and sky edits when assembling the
+   library. The mod also supplies the WGSL stages under `shaders/`.
+
+The engine owns the saved selection `horizon:metal_scene`, loads
+`config/mcopt.properties` then `shaderpacks/.horizon-options/metal_scene.txt`
+and submits commands. Removing the provider leaves the saved choice intact.
+Unwired upstream modules including PTGI are reference sources only.
+
+Run `cargo test --locked --profile fast --lib` and
+`cargo test --locked --profile fast --tests -- --ignored --test-threads=1`
+for isolated checks. The MCR launcher builds the actual native entry with
+`./dev mods metal_shaders` against the pinned SDK. No shared mixins are used.
+The signed application authorizes the hash of each library. Restage and sign
+the local bundle after a library update. No live library replacement is supported.
+
+## Legacy Java project
+
 # Metal Shaders
 
 **Native Metal shaders for Minecraft: Java Edition on Apple Silicon Macs.** Real-time shadows, volumetric clouds, god rays,

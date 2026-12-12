@@ -1,0 +1,38 @@
+schema = 1
+id = "metal_scene"
+name = "Metal Shaders"
+version = "0.1.0"
+api = "0.2"
+shared = ["metal_lighting.wgsl"]
+
+[material]
+file = "metal_material.wgsl"
+files = ["metal_haze.wgsl"]
+
+[frame]
+fog = "pack"
+
+[entity]
+file = "metal_entity.wgsl"
+
+[reflection]
+
+[shadow]
+resolution = 2048
+distance = 128.0
+
+[[tags]]
+id = "water_flow"
+sprites = ["minecraft:block/water_flow"]
+
+[[tags]]
+id = "leaves"
+sprites = ["minecraft:block/*_leaves"]
+
+[[tags]]
+id = "foliage"
+sprites = ["minecraft:block/*grass", "minecraft:block/*fern", "minecraft:block/*sapling", "minecraft:block/*vine"]
+
+[[tags]]
+id = "lava"
+sprites = ["minecraft:block/lava_still", "minecraft:block/lava_flow"]

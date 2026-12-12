@@ -1,0 +1,13 @@
+id = "metal_shaders"
+name = "Metal Shaders"
+version = "0.1.0"
+description = "Native Metal terrain, water, sky, clouds and HDR post-processing for Horizon on macOS."
+license = "Apache-2.0"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "b5da47e0db78d4e0fae8ac1fafbbb356a2ee51af"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

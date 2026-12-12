@@ -1,0 +1,59 @@
+Native Metal post integration for Horizon
+
+Pinned Metal library from GaelQuinta/minecraft-metal-shaders at
+619ae935e1c373aa15c75af99b2416a9715eca03. See upstream/NOTICE for
+mcopt and mcopt-shade credits and upstream/LICENSE and upstream/LICENSES
+for license terms. The upstream tree preserves the original resource paths.
+Horizon uses selected modules. Other imports including PTGI are source only.
+
+Earlier Horizon adaptations from minecraft-metal-shaders, commit
+6da8a78e820d6dabbbe528d7195be124d2247ad6. Copyright 2026 mcopt-shade
+contributors, Apache-2.0. See LICENSE and preserved source headers.
+Additional cloud, water, PCSS, and exposure changes come from
+minecraft-metal-shaders commit dd32304de37257808c19793ea504d3c2f1f650a2
+(2.0.1-alpha), adapted to Horizon's render targets and uniforms.
+The cloud weather and march, reflection history, dark adaptation, celestial
+lighting, rainbow, cloudlike fog and painterly effects come from minecraft-metal-shaders
+commit 0e44a7469e6087b4ab26c6a4fe60111be76b3139 (2.0.2-alpha).
+The painterly tensor, brush and sky bands are adapted in paint.metal.
+
+src/sources.rs assembles the shared prelude in ShadeMsl order. build.rs
+extracts the cloud bakes for fog and adapts the sky grade and wave bakes.
+Horizon lighting, water bindings and HDR adjustments remain outside upstream.
+The hz_decode/hz_compose entry points adapt Horizon colour encoding and
+preserve its per-pixel alpha. The native adapter also
+invokes the original Shade Filmic display transform and applies the HDR
+curve from shade_post. tone_look.rs ports the Epic keyframes and grade
+parameter math from ShadeLook.java under the same Apache-2.0 license.
+The original histogram and exposure kernels meter bloom level 2.
+scene_sky.rs and exposure.rs port the reference lighting and adaptation
+math from ShadeSky.java, ShadeFrame.java, ShadeLook.java, and ShadeDims.java.
+clouds.metal is compiled alongside the source library with Horizon bindings
+in cloud_adapter.metal. Its Photon-derived portions, including altocumulus
+density and marching adapted from Photon commit 26c2906e, are covered by
+LICENSE-MIT-Photon. clouds.rs adapts weather and parameter packing from
+CloudWeather.java and CloudParams.java.
+No Java or Mojang files are included. This is local integration work,
+not an upstream release.
+
+The native surface library additionally assembles the original weather_surface
+and wave modules with horizon_water.metal. surface.rs adapts read-only uniform address spaces and wraps
+the two wave-bake entry points; the shading algorithms remain MSL. The Horizon
+adapter supplies its frame ABI, sprite arrays, distorted shadow map and opaque
+scene/depth. coarse.metal and depth_pyramid.rs build the current frame's
+conservative 8-, 16- and 128-pixel depth ranges for the deterministic water
+reflection march. The water shader samples the resolved cloud screen history in
+view and its directional dome outside it. water.rs schedules the wave and
+detail bakes and their mip chains.
+
+water_history.metal and water_history.rs adapt mcopt-shade's side panorama,
+virtual-point reflection reprojection, and per-water-pixel history. Horizon
+packs exposure-independent color and view depth into its previous world
+capture. The cache updates are ordered before translucent water. The
+dedicated reflection history ping-pongs separately and rejects invalid tags
+and reprojection distances.
+
+The Horizon render host adapts the two-layer depth resolve from upstream
+taa.metal and the shadowed air march from vl.metal at dd32304 (Apache-2.0)
+in gfx/metal_rays.wgsl. Water history and the offscreen directional panorama
+adapt the same revision's water.metal for Horizon's depth and frame bindings.
