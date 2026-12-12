@@ -460,6 +460,7 @@ override BAKED_SHADE: f32 = 1.0;
         let waves = metal_shaders::WaterBakes::new(&device, &module, &buffer);
         // Neutral cloud lighting and water controls for the cascade test.
         let mut surface = [[1.0f32; 4]; 12];
+        surface[5] = [0.3916, 0.7682, 0.8714, 1.0]; // Clear in linear light
         surface[8..].fill([0.0; 4]);
         surface[0] = [0.0, 0.0, 0.0, 0.5];
         surface[1] = [0.0, 0.0, 0.0, 0.5];
@@ -699,6 +700,7 @@ override BAKED_SHADE: f32 = 1.0;
     let below = fixture(true, 1.0, false, 1.0, -2.0);
     rain.set(1.0);
     let from_below = draw(&below);
+    eprintln!("underwater reflection {from_below:?}");
     fog_color.set([0.9, 0.02, 0.01]);
     assert_eq!(from_below, draw(&below));
     submerged.set(Some(false));

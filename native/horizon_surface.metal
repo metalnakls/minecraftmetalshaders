@@ -313,7 +313,10 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         w.look = &sl;
         // Outside Snell's window an SSR miss reflects the dimly lit bed.
         // Biome fog is saturated blue even with the Clear preset selected.
-        w.fog = clearWater ? w.lit * 0.18 : float3(frame.fog_color);
+        // Keep the direct sun out of this diffuse fallback at grazing angles.
+        float3 waterAmbient = sf.ambientSky.rgb * float(w.sky);
+        w.fog = clearWater ? min(w.lit, waterAmbient + 0.025) * cloud.waterTint.rgb * 0.18
+                           : float3(frame.fog_color);
         if (n.y > 0.5 || (n.y < -0.5 && frame.eye_in == 1u)) {
             w.detail = shadeWaterDetailIn(w, sf, detail);
         }

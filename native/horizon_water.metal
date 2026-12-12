@@ -964,10 +964,7 @@ static float3 shadeWaterAbove(ShadeWaterIn w, constant ShadeFrame &f, constant S
 		// (1.1) the player's water colour and clarity (ShadeSettings): ShadeLook.vl = the colour as a biome water colour would be
 		// (linear) and its weight (0 = the biome's own); grade0.w divides the absorption (1 = as released)
 		float4 uw = w.look->vl;
-		// Only Clear supplies an opaque white override. The biome model
-		// absorbs red even with a white tint. Use neutral extinction here.
-		if (all(uw == float4(1.0))) sigmaA = float3(0.012);
-		else if (uw.w > 0.0) sigmaA = mix(sigmaA, shadeWaterSigmaALin(uw.rgb), uw.w);
+		if (uw.w > 0.0) sigmaA = mix(sigmaA, shadeWaterSigmaALin(uw.rgb), uw.w);
 		float clarity = w.look->grade0.w;
 		if (clarity > 0.0) sigmaA /= clarity;
 	}
