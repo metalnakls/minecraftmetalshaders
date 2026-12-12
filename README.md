@@ -23,7 +23,10 @@ Unwired upstream modules including PTGI are reference sources only.
 Run `cargo test --locked --profile fast --lib` and
 `cargo test --locked --profile fast --tests -- --ignored --test-threads=1`
 for isolated checks. The MCR launcher builds the actual native entry with
-`./dev mods metal_shaders` against the pinned SDK. The small mesh adapters in `src/mesh/` run on streamed and immediate uploads before GPU submission. They share Horizon’s upload types with Continuity. A mesh adapter change requires a hook rebuild. Pure shader edits reuse the existing hook.
+`./dev mods metal_shaders` against the pinned SDK. The adapters in `src/mesh/` smooth water light before GPU submission and
+select a neutral rain sprite after weather particles spawn. Swimming splashes
+keep their original sprites. Uploads share Horizon’s types with Continuity.
+Adapter changes require a hook rebuild. Pure shader edits reuse the hook.
 The signed application authorizes the hash of each library. Restage and sign
 the local bundle after a library update. No live library replacement is supported.
 

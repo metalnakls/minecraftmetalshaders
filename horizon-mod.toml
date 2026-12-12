@@ -43,3 +43,16 @@ bindings = [
     { name = "uploads", ty = "Uploads", value = "$value" },
     { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
 ]
+
+[[native.mixin]]
+id = "rain_impacts"
+target = "horizon_client::game::render_tick::Game<'_>::tick_particles"
+kind = "AFTER_CALL"
+selector = "self.tick_particle_spawns"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mesh/rain.rs"
+bindings = [
+    { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
