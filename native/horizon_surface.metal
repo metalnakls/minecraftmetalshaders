@@ -320,12 +320,11 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         if (n.y > 0.5 || (n.y < -0.5 && frame.eye_in == 1u)) {
             w.detail = shadeWaterDetailIn(w, sf, detail);
         }
-        falling = falling && abs(n.y) < 0.5 && sl.bloom.w > 0.0;
-        if (falling) w.nFace = shadeWaterFallNormal(w, sf, waves);
+        w.falling = falling && abs(n.y) < 0.5;
         if (clearWater) sf.flags2.y = 1;
         radiance = shadeWaterSurface(w, sf, wp, lut, shadeWaterLinear, scene, depth, scene, waves, depthPyramid, cloudDome, cloudScreen,
             waterEffects, panorama, waterHistory, waterHistoryOut, previousWorld);
-        if (falling) radiance = mix(radiance, w.lit * 0.55,
+        if (w.falling && sl.bloom.w > 0.0) radiance = mix(radiance, w.lit * 0.55,
             shadeWaterFallFoam(p, n, w.footprint, sl.bloom.w, sf));
         alpha = 1.0;
     } else {

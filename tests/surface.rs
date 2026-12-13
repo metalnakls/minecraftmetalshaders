@@ -147,6 +147,14 @@ override BAKED_SHADE: f32 = 1.0;
  if PAN == -2.0 { o.position.y = 2.0; }
  o.base = o.position; o.spherical = length(o.position); o.cylindrical = o.spherical;
  o.look = WATER << 3u;
+ if PAN == -3.0 || PAN == -4.0 {
+     // Vertical water eight blocks away. Only continuous falls carry bit 15.
+     o.position = vec3((uv - vec2(0.5)) * 0.32, -8.0);
+     o.spherical = length(o.position); o.cylindrical = o.spherical; o.base = o.position;
+     o.clip.z = 0.05 / 8.0;
+     o.look |= 3u;
+     if PAN == -3.0 { o.look |= 32768u; }
+ }
  if WATER == 0u {
      let biome = vec3(120.0, 190.0, 65.0) / 255.0;
      o.look_tint = 0x41be78u;
@@ -676,6 +684,17 @@ override BAKED_SHADE: f32 = 1.0;
     for value in samples {
         assert!((value[1] - samples[3][1]).abs() < 0.003, "{samples:?}");
     }
+    // Moving the cave wall farther behind a sheet should not thicken the water.
+    let fall = fixture(true, 1.0, false, 0.0, -3.0);
+    let side = fixture(true, 1.0, false, 0.0, -4.0);
+    let wall = |p: &wgpu::RenderPipeline, distance: f32| {
+        run(0.0, p, 0.05 / distance, 1.0, true, false, [0.0; 2])
+    };
+    let close = wall(&fall, 12.0);
+    let far = wall(&fall, 48.0);
+    eprintln!("waterfall wall 12={close:?}, 48={far:?}");
+    assert!((close[0] - far[0]).abs() < 0.005 && far[0] > 0.15);
+    assert!(wall(&side, 12.0)[0] > wall(&side, 48.0)[0] + 0.01);
     let indoors = draw(&room);
     rain.set(1.0);
     assert_eq!(indoors, draw(&room), "rain changed unlit stone");
