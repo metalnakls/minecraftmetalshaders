@@ -165,6 +165,13 @@ override BAKED_SHADE: f32 = 1.0;
      o.layer = 2048u;
      o.look |= 129u;
      o.uv = vec2(uv.x * 4.0 - 0.125 + PAN, uv.y * 0.125);
+     // At one texel per input pixel, the alternating stripe is exactly
+     // at Nyquist. A half-texel shift must not reverse the entire pattern.
+     if PAN >= 3.0 {
+         o.uv = vec2(uv.x * 0.5 + PAN - 3.0 - 0.234375, uv.y * 0.5);
+     } else if PAN >= 2.0 {
+         o.uv = vec2(uv.x + PAN - 2.0, uv.y);
+     }
  }
  return o;
 }
@@ -674,6 +681,13 @@ override BAKED_SHADE: f32 = 1.0;
     let pan = |offset| draw(&fixture(false, 1.0, true, 1.0, offset));
     let samples = [0.999, 1.0, 1.001, 1.5].map(pan);
     eprintln!("seam {samples:?}");
+    let nyquist = [0.0, 0.25, 0.5, 0.75, 1.0].map(|x| pan(2.0 + x / 16.0));
+    eprintln!("one texel per pixel {nyquist:?}");
+    for value in nyquist {
+        assert!((value[1] - samples[3][1]).abs() < 0.003, "{nyquist:?}");
+    }
+    // Two pixels per texel still resolve the individual dark and bright stripes.
+    assert!(pan(3.0 + 1.0 / 16.0)[1] - pan(3.0)[1] > 0.5);
     let wave = draw(&water);
     clock.set(1.0);
     let next = draw(&water);

@@ -174,7 +174,12 @@ static float4 hzSprite(texture2d_array<float> atlas, sampler host, float2 uv,
     if (!tiled) return atlas.sample(host, uv, index, gradient2d(dx, dy));
     constexpr sampler tile(address::repeat, filter::linear, mip_filter::linear);
     float2 x = dx * size, y = dy * size;
-    float lod = 0.5 * log2(max(1.0, max(dot(x, x), dot(y, y))));
+    // At one texel per pixel the finest alternating pattern can invert
+    // between adjacent frames. Reach the first filtered mip here. Taper
+    // back to the ordinary LOD by four texels and preserve magnification.
+    float footprint2 = max(dot(x, x), dot(y, y));
+    float lod = 0.5 * log2(max(1.0, footprint2));
+    lod += smoothstep(0.25, 1.0, footprint2) * (1.0 - smoothstep(0.0, 2.0, lod));
     return atlas.sample(tile, uv, index, level(lod));
 }
 
