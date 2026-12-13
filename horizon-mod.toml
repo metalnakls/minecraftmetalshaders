@@ -56,3 +56,16 @@ helper = "src/mesh/rain.rs"
 bindings = [
     { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
 ]
+
+# Multiplayer spawns rain in tick_remote_level and bypasses tick_particles.
+[[native.mixin]]
+id = "remote_rain_impacts"
+target = "horizon_client::game::render_tick::Game<'_>::tick_remote_particle_engine"
+kind = "BEFORE_CALL"
+selector = "self.tick_particle_engine"
+require = 1
+ordinal = 0
+helper = "src/mesh/rain.rs"
+bindings = [
+    { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]

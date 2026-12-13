@@ -24,7 +24,10 @@ Run `cargo test --locked --profile fast --lib` and
 `cargo test --locked --profile fast --tests -- --ignored --test-threads=1`
 for isolated checks. The MCR launcher builds the actual native entry with
 `./dev mods metal_shaders` against the pinned SDK. The adapters in `src/mesh/` smooth water light before GPU submission and
-select a neutral rain sprite after weather particles spawn. Swimming splashes
+select a neutral rain sprite after weather particles spawn. Local play uses
+`tick_particles`. Multiplayer skips that method and admits new particles
+through `tick_remote_particle_engine`. Verify both calls to `metal_rain` in
+the generated hook before checking a rainy server. Swimming splashes
 keep their original sprites. Uploads share Horizon’s types with Continuity.
 Adapter changes require a hook rebuild. Pure shader edits reuse the hook.
 The signed application authorizes the hash of each library. Restage and sign
