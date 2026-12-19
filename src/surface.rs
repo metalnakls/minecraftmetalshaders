@@ -27,6 +27,8 @@ pub fn surface_source(tags: &[(u32, u32)], split: u32, linear: bool) -> String {
             "f32" => ("float", 4),
             "u32" => ("uint", 4),
             "i32" => ("int", 4),
+            "vec2<u32>" => ("uint2", 8),
+            "array<vec4<f32>, 16>" => ("metal::array<float4, 16>", 256),
             "vec2<f32>" => ("float2", 8),
             "vec3<i32>" => ("alignas(16) packed_int3", 12),
             "vec3<f32>" => ("alignas(16) packed_float3", 12),
@@ -73,7 +75,7 @@ pub fn surface_module(
     linear: bool,
 ) -> wgpu::ShaderModule {
     // The adapter binds concrete Metal resource slots, matching the terrain and native-frame
-    // layouts in wgpu 30's Metal backend. No untrusted pack enters this passthrough path.
+    // layouts in wgpu 31's Metal backend. No untrusted pack enters this passthrough path.
     unsafe {
         device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
             label: Some("Original Metal terrain and water"),
@@ -108,6 +110,9 @@ mod tests {
     #[test]
     fn terrain_header_covers_the_live_camera_uniform() {
         let source = super::surface_source(&[], 512, true);
+        assert!(source.contains("metal::array<float4, 16> dynamic_lights;"));
+        assert!(source.contains("uint2 held_item;"));
+        assert!(source.contains("__builtin_offsetof(HorizonFrame, biome_key)"));
         assert!(source.contains("alignas(16) packed_int3 camera_block;"));
         assert!(source.contains("__builtin_offsetof(HorizonFrame, camera_block)"));
     }

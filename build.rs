@@ -32,44 +32,19 @@ fn assemble(out: &Path) {
 
     let water = include_str!("upstream/metal/src/main/resources/mcopt/shade/water.metal");
     let mut waves = section(water, "// ---- waves ", "// ---- screen-space reflections ").to_owned();
-    // Horizon samples the signed Laplacian in the fourth channel for fine ripples.
-    // The pinned bake leaves that channel empty. Accumulate it in both wave loops.
-    splice(
-        &mut waves,
-        "thread float &height, bool extras",
-        "thread float &lap, thread float &height, bool extras",
-        1,
-    );
-    splice(
-        &mut waves,
-        "height = 0.0;\n\tconst float base",
-        "lap = height = 0.0;\n\tconst float base",
-        1,
-    );
-    splice(
-        &mut waves,
-        "float e = float(exp2(half(s - 1.0) * 1.442695h));",
-        "float e = exp(s - 1.0);\n\t\tlap += a * k * k * (c * c - s) * e;",
-        2,
-    );
-    splice(
-        &mut waves,
-        "float height;\n\tfloat2 g = shadeWavesTiled",
-        "float lap, height;\n\tfloat2 g = shadeWavesTiled",
-        1,
-    );
-    splice(
-        &mut waves,
-        "float height;\n#ifdef SHADE_WATER_DETAIL_EXTRAS",
-        "float lap, height;\n#ifdef SHADE_WATER_DETAIL_EXTRAS",
-        1,
-    );
-    splice(&mut waves, "1.0, 0.0, height);", "1.0, 0.0, lap, height);", 1);
-    splice(&mut waves, "2.4, height,", "2.4, lap, height,", 2);
+    // Upstream now computes the Laplacian. Request it for both Horizon bakes.
+    splice(&mut waves, "float height;\n\tfloat2 g = shadeWavesTiled(",
+        "float lap, height;\n\tfloat2 g = shadeWavesTiled<true>(", 1);
+    splice(&mut waves, "1.0, 0.0, height);", "1.0, 0.0, height, true, &lap);", 1);
     splice(&mut waves, "half(height), 0.0h", "half(height), half(lap)", 2);
+    splice(&mut waves, "#if defined(SHADE_WATER_DETAIL) && !defined(SHADE_WATER_SMOOTH)",
+        "#if defined(SHADE_WATER_DETAIL)", 1);
     splice(&mut waves, "max_anisotropy(4)", "max_anisotropy(8)", 1);
+    let normals = section(water, "static inline float4 shadeWaterDetailIn(",
+        "#ifndef SHADE_LEAN_NOFALLS\n// A cliff or sky");
     let mut surface = include_str!("native/horizon_water.metal").to_owned();
     splice(&mut surface, "// HZ_WAVE_MODULE", &waves, 1);
+    splice(&mut surface, "// HZ_WAVE_NORMALS", normals, 1);
     fs::write(out.join("water.metal"), surface).unwrap();
 }
 

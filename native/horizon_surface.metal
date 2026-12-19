@@ -309,6 +309,12 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         ShadeWaterIn w = {};
         w.p = p; w.nFace = n; w.footprint = max(length(dp), length(dq));
         w.flowDir = (tags & 1u) && n.y > 0.5 ? shadeWaterFlowDir(dp, dq, dx, dy) : float2(0.0);
+        // ShadeWater.drift defaults. Bound UV derivative error on long-running currents.
+        if (any(w.flowDir != 0.0)) {
+            float tau = fract(shadeWaterTime(sf) / 8.0) * 8.0;
+            float next = smoothstep(6.0, 8.0, tau);
+            wp.drift = float4(tau * 1.40625, 11.25, normalize(float2(1.0 - next, next)));
+        }
         w.pixel = in.clip.xy; w.depth = in.clip.z; w.tint = tint;
         w.sky = half(in.light.y); w.shadow = half(visibility);
         float cave = 1.0 - pow(saturate(in.light.y * 2.0), 2.0);
@@ -323,7 +329,7 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         w.fog = clearWater ? min(w.lit, waterAmbient + 0.025) * cloud.waterTint.rgb * 0.18
                            : float3(frame.fog_color);
         if (n.y > 0.5 || (n.y < -0.5 && frame.eye_in == 1u)) {
-            w.detail = shadeWaterDetailIn(w, sf, detail);
+            w.detail = shadeWaterDetailIn(w, sf, wp, detail);
         }
         w.falling = falling && abs(n.y) < 0.5;
         if (clearWater) sf.flags2.y = 1;
@@ -333,7 +339,7 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
             shadeWaterFallFoam(p, n, w.footprint, sl.bloom.w, sf));
         alpha = 1.0;
     } else {
-        radiance = hzLit2(half3(albedo), half3(n), half(in.light.y), half(in.light.x), half(visibility), thin, foliage, sf, sl, (tags & 2u) != 0u, -p);
+        radiance = hzLit2(half3(albedo), half3(n), half(in.light.y), half(in.light.x), half(visibility), thin, foliage, sf, sl, (tags & 2u) != 0u, -p, tint);
         radiance += albedo * (3.0 * emission * smoothstep(0.10, 0.8, max(max(albedo.r, albedo.g), albedo.b)));
     }
     float chunkFade = float(in.fade) / 65535.0 * saturate((in.spherical - 16.0) / 16.0);

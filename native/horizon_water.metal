@@ -55,6 +55,8 @@
 
 // Mirrors mcwater.m's WaterParams (64 bytes, written by ShadeWater.frame).
 struct ShadeWaterParams {
+	float4 swell2; // offshore map disabled, calm and ripple strengths in zw
+	float4 drift;  // wrapped offsets and normalized crossfade weights
 	float4 still;  // atlas uv rectangle (u0, v0, u1, v1) of minecraft:block/water_still (all 0: unknown)
 	float4 flow;   // the same for minecraft:block/water_flow
 	float4 state;  // x 1 when the copies hold this frame's opaque scene, y water surface height above the eye (under water),
@@ -544,13 +546,6 @@ static inline float2 shadeWaterPanoWanted(float3 p0, float3 r, constant ShadeFra
 }
 
 // ---- optics -------------------------------------------------------------------------------------------------------------------
-// Schlick's Fresnel for water (n = 1.333, f0 = 0.0204), cosine on the air side.
-static inline float shadeWaterFresnel(float cosT) {
-	float m = 1.0 - saturate(cosT);
-	float m2 = m * m;
-	return 0.0204 + 0.9796 * m2 * m2 * m;
-}
-
 // GGX (Trowbridge-Reitz) specular of the sun or moon off a surface with normal n, viewed along v (camera to point),
 // light from unit l; alpha = roughness^2. Radiance per unit sunColor (irradiance / pi), Smith-correlated visibility.
 static inline float shadeGgxSpec(float3 n, float3 v, float3 l, float alpha) {
@@ -563,18 +558,6 @@ static inline float shadeGgxSpec(float3 n, float3 v, float3 l, float alpha) {
 	float vis = 0.5 / max(gv + gl, 1e-5);
 	return 3.14159265 * D * vis * nl * shadeWaterFresnel(dot(h, -v));
 }
-
-// Absorption (1/block) from the biome's water colour (the vertex tint, linear): pure water's red-first absorption plus the
-// tint's own darkness per channel (vanilla's default blue gives clear teal shallows and deep blue; swamp water turns green
-// and murky; warm oceans stay clear cyan).
-static inline float3 shadeWaterSigmaALin(float3 tintLinear) {
-	float3 t = max(tintLinear, float3(0.004));
-	return float3(0.26, 0.07, 0.035) + 0.09 * -log(t);
-}
-static inline float3 shadeWaterSigmaA(half3 tint) {
-	return shadeWaterSigmaALin(float3(shadeToLinear(tint)));
-}
-#define SHADE_WATER_SIGMA_S 0.022 // scattering (1/block), grey: the blue of deep water comes from absorbing red and green
 
 // A 2D value noise in [0, 1] (smooth, cheap: four hashed lattice corners), for the foam's patches.
 static inline float shadeWaterHash2(float2 c) {
@@ -681,116 +664,7 @@ struct ShadeWaterIn {
 // view (WATER_M21.md, wp3 vs wp4).
 // (no anisotropy: the long-wave sample carries it; the detail matters near the camera, where the footprint is round)
 constexpr sampler shadeWaveDetailSampler(filter::linear, mip_filter::linear, address::repeat);
-static inline float4 shadeWaterDetailIn(ShadeWaterIn w, constant ShadeFrame &f, texture2d<half> waves) {
-	const float s = SHADE_WATER_DETAIL_SCALE;
-	float far = 1.0 - smoothstep(0.6 * SHADE_WATER_DETAIL_FAR, SHADE_WATER_DETAIL_FAR, length(w.p));
-	if (far <= 0.0) return float4(0.0);
-	float t = shadeWaterTime(f);
-	float2 xa = shadeWaterXZ(w.p.xz, f);
-	float2 x = xa - w.flowDir * (t * SHADE_WATER_FLOW_SPEED); // as shadeWaterNormal: flowing water carries its waves downstream
-	float2 cell = (floor(xa * 16.0) + 0.5) * (1.0 / 16.0) - w.flowDir * (t * SHADE_WATER_FLOW_SPEED);
-#ifdef SHADE_WATER_SMOOTH
-	// FT1.3 (style photon): no 1/16-block cells and no crest pattern: each cell tilted the reflection on its own, and mirrored
-	// clouds and shores broke into small rectangles (Gael: "reflejos pixeleados")
-	float q = 0.0, nearP = 0.0;
-#else
-	float near = 1.0 - smoothstep(0.03, 0.065, w.footprint);
-	float q = near * SHADE_WATER_PIXEL;
-	float nearP = 1.0 - smoothstep(0.6 * SHADE_WATER_PATTERN_FAR, SHADE_WATER_PATTERN_FAR, w.footprint);
-#endif
-	float g = (1.0 - q) * (s / SHADE_WAVE_TILE); // a snapped coordinate changes slower across the pixel
-	half4 d = waves.sample(shadeWaveDetailSampler, shadeWaterDetailXZ(mix(x, cell, q)) * (1.0 / SHADE_WAVE_TILE),
-	                       gradient2d(shadeWaterRot(w.dxz.xy) * g, shadeWaterRot(w.dxz.zw) * g));
-	return float4(shadeWaterRotT(float2(d.xy)) * (s * far), float(d.z) * far, -float(d.w) * (nearP / 0.19));
-}
-#endif
-
-#ifdef SHADE_WATER_SMOOTH
-#ifndef SHADE_WATER_CALM
-#define SHADE_WATER_CALM 0.55 // the waves' slopes in clear weather (x the M2.1 set); rain brings them back to 1 (and on, x 2.6)
-#endif
-// FT1.3 (style photon, after Photon's calm, mirror-like water: technique only, our own code): how much of the wave slopes the
-// surface shows at camera-relative p. Calmer in clear weather; patches of calmer and rougher water ~200 blocks across that
-// drift slowly (wind gusts, so a still lake isn't one repeated tile); flatter at grazing view angles, where the far surface
-// mirrors the sky and shores like a calm lake does (and the waves would only alias into noise).
-// x: the long swell's factor; y: the fine ripples' (they make the texture: they break the mirrored images into streaks and
-// the sun into sparkles, as on real water, while the calm swell keeps far shores and clouds readable).
-#ifndef SHADE_WATER_RIPPLE
-#define SHADE_WATER_RIPPLE 2.0 // the fine ripples' slopes in clear weather (x the M2.1 detail layer)
-#endif
-static inline float2 shadeWaterCalm(float3 p, constant ShadeFrame &f, constant ShadeWaterParams &wp) {
-	float t = shadeWaterTime(f);
-	float2 x = shadeWaterXZ(p.xz, f);
-	float patch = shadeWaterValueNoise(x * (1.0 / 190.0) + float2(t * 0.011, t * 0.007));
-	float3 v = normalize(p - shadeEye(f.invViewProj));
-	float graze = 0.55 + 0.45 * smoothstep(0.0, 0.1, abs(v.y));
-	float rain = saturate(wp.state.z);
-	return float2(mix(SHADE_WATER_CALM, 1.0, rain) * (0.6 + 0.8 * patch), mix(SHADE_WATER_RIPPLE, 1.3, rain) * (0.75 + 0.5 * patch)) * graze;
-}
-#endif
-
-// The wave normal at camera-relative p (+y up), and the height there. detail: the weight of M2.1's fine ripples
-// (SHADE_WATER_DETAIL, w.detail; 0 = M2's long waves at full strength).
-static float3 shadeWaterNormal(ShadeWaterIn w, constant ShadeFrame &f, constant ShadeWaterParams &wp, texture2d<half> waves, thread float &height,
-                               thread float &pattern, float detail = 1.0) {
-	pattern = 0.0;
-	float t = shadeWaterTime(f);
-	float2 x = shadeWaterXZ(w.p.xz, f) - w.flowDir * (t * SHADE_WATER_FLOW_SPEED); // flowing water carries its waves downstream
-#ifdef SHADE_LEAN_NOFALLS
-	const float mv = 0.0;
-#else
-	float mv = shadeWaterMoving(float(w.cave.w), w.p); // (FT2.11) a current roughens them (mcopt.shade.water.falls)
-#endif
-#ifdef SHADE_WATER_SMOOTH
-	const float fade = 1.0 / 170.0; // FT1.3: the ripples' texture carries farther (Gael's references: textured to the horizon)
-#else
-	const float fade = 1.0 / 90.0;
-#endif
-	float strength = wp.tune.x * (1.0 + 1.6 * wp.state.z) * (1.0 + (0.6 + SHADE_WATER_FLOW_ROUGH * mv) * length(w.flowDir)) * exp(-length(w.p) * fade);
-#ifdef SHADE_WAVE_BAKE
-	if (wp.state.w > 0.5) { // this frame's bake exists
-		half4 b = waves.sample(shadeWaveSampler, x * (1.0 / SHADE_WAVE_TILE), gradient2d(w.dxz.xy * (1.0 / SHADE_WAVE_TILE), w.dxz.zw * (1.0 / SHADE_WAVE_TILE)));
-		height = float(b.z) * strength;
-		float2 gb = float2(b.xy) * strength;
-#ifdef SHADE_WATER_DETAIL
-		if (detail > 0.0) { // M2.1's fine ripples (shadeWaterDetailIn, computed by the caller)
-			pattern = w.detail.w;
-#ifdef SHADE_WATER_SMOOTH
-			float2 calm = shadeWaterCalm(w.p, f, wp); // FT1.3: the swell calm, the ripples a little stronger (texture)
-			height = (float(b.z) * (SHADE_WATER_LONG * calm.x) + w.detail.z * (SHADE_WATER_DETAIL_AMP * detail * calm.y)) * strength;
-			gb = (float2(b.xy) * (SHADE_WATER_LONG * calm.x) + w.detail.xy * (SHADE_WATER_DETAIL_AMP * detail * calm.y)) * strength;
-#else
-			height = (float(b.z) * SHADE_WATER_LONG + w.detail.z * (SHADE_WATER_DETAIL_AMP * detail)) * strength;
-			gb = (float2(b.xy) * SHADE_WATER_LONG + w.detail.xy * (SHADE_WATER_DETAIL_AMP * detail)) * strength;
-#endif
-		}
-#ifdef SHADE_WATER_SMOOTH
-		else {
-			float c = shadeWaterCalm(w.p, f, wp).x;
-			gb *= c;
-			height *= c;
-		}
-#endif
-#endif
-		return normalize(float3(-gb.x, 1.0, -gb.y));
-	}
-#endif
-	float lap;
-	float2 g = shadeWaves(x, t, strength, w.footprint, lap, height);
-#if defined(SHADE_WAVE_BAKE) && defined(SHADE_WATER_SMOOTH)
-	// (FT2.8, audit idx 37) the frame water comes back after frames without it the bake was skipped: the analytic waves, scaled as
-	// the baked path scales its swell (calm; x SHADE_WATER_LONG where the ripples take over), not ~3x steeper for that frame
-	{
-		float k = shadeWaterCalm(w.p, f, wp).x;
-#ifdef SHADE_WATER_DETAIL
-		if (detail > 0.0) k *= SHADE_WATER_LONG;
-#endif
-		g *= k;
-		height *= k;
-	}
-#endif
-	return normalize(float3(-g.x, 1.0, -g.y));
-}
+// HZ_WAVE_NORMALS
 
 #ifdef SHADE_WAVE_BAKE
 // (FT2.11) Falling water's sides (vertical faces of the water; FT2.10 drew them as flat glass): the baked wave field laid on the face,
