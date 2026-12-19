@@ -46,9 +46,13 @@ struct Params {
     horizon: [f32; 4],
     look2: [f32; 4],
     storm: [f32; 4],
+    sheet_shade: [f32; 4],
+    cirrus2: [f32; 4],
+    astr: [f32; 4],
+    astr2: [f32; 4],
 }
 
-const _: () = assert!(size_of::<Params>() == 560 && size_of::<Composite>() == 144);
+const _: () = assert!(size_of::<Params>() == 624 && size_of::<Composite>() == 144);
 
 unsafe extern "C" {
     fn hz_clouds_new(
@@ -284,6 +288,7 @@ fn lighting_target(
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -650,6 +655,11 @@ impl Clouds {
             alto_shape: [4.0, 0.6, 0.8, 0.8],
             horizon: [0.0, 1.0, 0.0, 1.0],
             look2: [1.0, 0.0, 0.0, 1.0],
+            // CloudConfig defaults. Both optional high layers start disabled.
+            sheet_shade: [0.0, 3.0, 160.0, 0.0],
+            cirrus2: [1.0, 0.4, 1.0, 1.0],
+            astr: [0.0, base + 450.0, 1.8, 1.0],
+            astr2: [2.0, 0.5, 0.0, 0.27],
             storm: [
                 settings.storm_deck * wet,
                 settings.storm_horizon * wet * closed,

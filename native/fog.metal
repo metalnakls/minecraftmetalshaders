@@ -246,6 +246,24 @@ fragment FogMarchOut hz_fog_march(ShadeFsOut in [[stage_in]], constant ShadeFram
 	// teleport. Clipping to the slab makes the interval short exactly when it should be (a ray from above crosses ~31 blocks of
 	// band at 45 degrees, not 512), so the samples are dense where the medium is and there is no long tail of huge steps.
 	//
+	// --- where the ray meets the band ----------------------------------------------------------------------------------------
+	// One slab for the whole world: the same air looking up at the sky and down at a lake, so there is no seam at the horizon and
+	// nothing here depends on the camera's altitude beyond the ordinary integral along the ray.
+	float eyeY = eyeAbs.y;
+	float yLo = p.base.x, yHi = p.base.x + p.base.y;
+	float dy = dir.y;
+	float ta = t0, tb = tEnd;
+	if (abs(dy) < 1e-6) {
+		if (eyeY < yLo || eyeY > yHi) tb = ta;
+	} else {
+		float t1 = (yLo - eyeY) / dy, t2 = (yHi - eyeY) / dy;
+		ta = max(min(t1, t2), t0);
+		tb = min(max(t1, t2), tEnd);
+	}
+	if (tb <= ta) {
+		o.light = half4(0.0h, 0.0h, 0.0h, 1.0h);
+		return o;
+	}
 	// --- the hollows' gain --------------------------------------------------------------------------------------------------
 	// The band's ALTITUDE is the caller's (p.base.x, the same for every pixel), so pooling in low ground now happens by
 	// CONSTRUCTION: valleys sit below the band and fill, ridges above it poke through and the depth clip stops the march at them.
@@ -276,24 +294,6 @@ fragment FogMarchOut hz_fog_march(ShadeFsOut in [[stage_in]], constant ShadeFram
 			// hollows gather it: this ground below its surroundings by up to 24 blocks is up to 2x as thick
 			valley = 1.0 + saturate((surround - groundY) / 24.0);
 		}
-	}
-	// --- where the ray meets the band ----------------------------------------------------------------------------------------
-	// One slab for the whole world: the same air looking up at the sky and down at a lake, so there is no seam at the horizon and
-	// nothing here depends on the camera's altitude beyond the ordinary integral along the ray.
-	float eyeY = eyeAbs.y;
-	float yLo = p.base.x, yHi = p.base.x + p.base.y;
-	float dy = dir.y;
-	float ta = t0, tb = tEnd;
-	if (abs(dy) < 1e-6) {
-		if (eyeY < yLo || eyeY > yHi) tb = ta;
-	} else {
-		float t1 = (yLo - eyeY) / dy, t2 = (yHi - eyeY) / dy;
-		ta = max(min(t1, t2), t0);
-		tb = min(max(t1, t2), tEnd);
-	}
-	if (tb <= ta) {
-		o.light = half4(0.0h, 0.0h, 0.0h, 1.0h);
-		return o;
 	}
 	// The daylight the air at this ray gets: the sky light at the eye, 0 in a cave and 1 under open sky (ShadeLook clock2.y).
 	// A cave's ground is under a roof, so its band sits in the dark and fogDensity fades it out; a valley in the open keeps it.
