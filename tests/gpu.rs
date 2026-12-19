@@ -24,6 +24,7 @@ fn original_meter_updates_the_following_hdr_frame() {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let target = texture.create_view(&Default::default());
@@ -166,6 +167,7 @@ fn native_pass_preserves_hdr_alpha_orientation_and_resize() {
             usage: wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         });
         let mut pixels = Vec::new();
@@ -214,6 +216,7 @@ fn native_pass_preserves_hdr_alpha_orientation_and_resize() {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         });
         bloom.prepare(&device, &replacement, linear).unwrap();
@@ -297,6 +300,7 @@ fn native_pass_composites_sdr_without_touching_alpha() {
         usage: wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        texture_binding_view_dimension: None,
         view_formats: &[wgpu::TextureFormat::Bgra8Unorm],
     });
     let mut pixels = vec![0u8; (w * h * 4) as usize];
@@ -390,6 +394,7 @@ fn original_metal_tone_curve_hits_midgrey_and_white_anchors_once() {
         usage: wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let mut pixels = Vec::new();
@@ -515,6 +520,7 @@ fn original_metal_tone_curve_hits_midgrey_and_white_anchors_once() {
         label: None, size: src_size, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: texture.format(),
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let mut hdr_pixels = Vec::new();
@@ -683,6 +689,7 @@ fn native_sky_survives_the_world_attachment_load() {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        texture_binding_view_dimension: None,
         view_formats: &[],
         label: Some("Native sky world attachment"),
     });
@@ -879,6 +886,7 @@ fn original_clouds_render_and_preserve_alpha_across_history_resets() {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         });
         let depth = device.create_texture(&wgpu::TextureDescriptor {
@@ -1031,6 +1039,7 @@ fn scene_descriptor(width: u32, height: u32) -> wgpu::TextureDescriptor<'static>
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     }
 }

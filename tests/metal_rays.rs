@@ -29,6 +29,7 @@ fn two_layer_shafts_follow_geometry_and_light_visibility() {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::COPY_SRC,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             })
             .create_view(&Default::default())

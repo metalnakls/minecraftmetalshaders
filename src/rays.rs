@@ -28,6 +28,7 @@ fn texture(device: &wgpu::Device, size: wgpu::Extent3d, label: &str) -> wgpu::Te
             dimension: wgpu::TextureDimension::D2,
             format: HALF,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         })
         .create_view(&Default::default())

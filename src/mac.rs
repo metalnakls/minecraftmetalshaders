@@ -269,6 +269,7 @@ impl Bloom {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::TEXTURE_BINDING,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         });
         // Wgpu 30's Metal queue requires an ordinary prefix buffer ahead of the raw-only
@@ -359,6 +360,7 @@ impl Bloom {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             }));
         }
@@ -480,7 +482,7 @@ impl Bloom {
     ) -> Result<wgpu::CommandBuffer, String> {
         let source = if let Some(source) = resolved {
             if source == target || source.format() != target.format()
-                || source.format().is_srgb() || source.sample_count() != 1
+                || source.format().has_srgb_suffix() || source.sample_count() != 1
                 || !source.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) {
                 return Err("Incompatible resolved Metal scene".into());
             }

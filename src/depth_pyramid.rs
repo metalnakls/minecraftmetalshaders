@@ -156,6 +156,7 @@ impl PyramidDepth {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING
                     | extra,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             })
         };

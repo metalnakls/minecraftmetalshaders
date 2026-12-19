@@ -227,6 +227,7 @@ override BAKED_SHADE: f32 = 1.0;
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         })
     };
@@ -272,6 +273,7 @@ override BAKED_SHADE: f32 = 1.0;
         dimension: wgpu::TextureDimension::D3,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let volume_view = volume.create_view(&Default::default());
@@ -283,6 +285,7 @@ override BAKED_SHADE: f32 = 1.0;
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth32Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     };
     let depth = device.create_texture(&depth_descriptor);
@@ -296,6 +299,7 @@ override BAKED_SHADE: f32 = 1.0;
         label: None, size, mip_level_count: 5, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     for mip in 0..5 {
@@ -360,6 +364,7 @@ override BAKED_SHADE: f32 = 1.0;
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        texture_binding_view_dimension: None,
         view_formats: &[],
     });
     let out_view = output.create_view(&Default::default());
@@ -375,6 +380,7 @@ override BAKED_SHADE: f32 = 1.0;
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::STORAGE_BINDING
                     | wgpu::TextureUsages::COPY_SRC,
+                texture_binding_view_dimension: None,
                 view_formats: &[],
             })
         });

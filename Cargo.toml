@@ -8,7 +8,7 @@ edition = "2024"
 horizon-native-metal-bloom = { path = "../horizon/crates/horizon-native-metal-bloom" }
 horizon-shader-api = { path = "../horizon/crates/horizon-shader-api" }
 horizon-java-properties = { path = "../horizon/crates/horizon-java-properties" }
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "metal", "parking_lot", "wgsl"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "metal", "wgsl"] }
 log = "0.4"
 glam = "0.30"
 
@@ -20,7 +20,7 @@ cc = "1"
 [dev-dependencies]
 pollster = "0.4"
 half = "2"
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "31.0.1", features = ["wgsl-in"] }
 
 [patch.crates-io]
 wgpu-hal = { path = "../horizon/third_party/wgpu-hal" }

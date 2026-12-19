@@ -40,6 +40,7 @@ fn panorama_retains_the_old_view_and_resets_temporal_history_on_jumps() {
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         })
     };

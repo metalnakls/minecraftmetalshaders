@@ -71,6 +71,7 @@ fn target(
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
             usage,
+            texture_binding_view_dimension: None,
             view_formats: &[],
         })
         .create_view(&Default::default())
