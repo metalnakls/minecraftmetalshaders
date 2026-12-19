@@ -395,6 +395,12 @@ kernel void vl_shade_grid(uint3 tid [[thread_position_in_grid]], uint ltid [[thr
 			float3 m2 = float3(f.shadowViewProj[1][0][2], f.shadowViewProj[1][1][2], f.shadowViewProj[1][2][2]);
 			float zB = 1.0 / max(length(m2), 1e-6), dmax = p.air7.y;
 			float3 colY = f.shadowViewProj[1][1].xyz;
+			// A grazing ray can hit a neighbouring terrace well within dmax. Start the column
+			// above those steps and ease in the first block of cover. Redistributing the taps
+			// keeps a probe in low oak crowns (~3.3 blocks), below the taller ones at ~6 and ~10.
+			float low = 1.0 - smoothstep(0.12, 0.28, f.lightDirWorld.y);
+			float minHeight = 2.25 + 0.25 * low;
+			lo = max(lo, minHeight);
 			for (int i = 0; i < cols; i++) {
 				float3 hBase = hC;
 				if (cols > 1) {
@@ -405,8 +411,12 @@ kernel void vl_shade_grid(uint3 tid [[thread_position_in_grid]], uint ltid [[thr
 				float col = 1.0;
 				for (int j = 0; j < taps && col > 0.02; j++) {
 					float s = float(j) / float(taps - 1);
-					float3 hq = hBase + colY * (lo + s * s * (up - lo));
-					col = min(col, dmax > 0.0 ? vlGridTapNearClip(hq, map, zB, dmax) : vlGridTapClip(hq, map));
+					float height = lo + s * s * (up - lo);
+					if (height <= minHeight) continue;
+					float3 hq = hBase + colY * height;
+					float sunlit = dmax > 0.0 ? vlGridTapNearClip(hq, map, zB, dmax) : vlGridTapClip(hq, map);
+					float overhead = smoothstep(minHeight, minHeight + 1.0 + 0.5 * low, height);
+					col = min(col, 1.0 - overhead * (1.0 - sunlit));
 				}
 				open += col;
 			}
@@ -545,12 +555,13 @@ fragment VlMarchOut vl_march(VlOut in [[stage_in]], constant ShadeFrame &f [[buf
 		float lumR = dot(sigR, float3(0.2126, 0.7152, 0.0722));
 		float prevB = 0.0;
 		float forestCanopyK = mix(p.air5.z, 1.0, saturate(canopy));
+		bool forestFade = p.air5.y > p.air5.x;
 		bool skyForestOnly = skyPx && p.air2.y == 0.0 && p.air8.y <= 0.0;
 		float tStop = D;
 		if (skyPx && p.air6.w > 0.0 && p.air2.y == 0.0 && p.air4.x <= 0.0) {
 			float3 ex = select(-p.grid.xyz, p.grid.xyz + gridSpan, dir > 0.0) / max(abs(dir), 1e-6);
 			float tGrid = local > 0.0 ? min(min(ex.x, min(ex.y, ex.z)) + 1.0, D) : 0.0;
-			if (p.air5.y > p.air5.x) tGrid = min(tGrid, p.air5.y);
+			if (forestFade) tGrid = min(tGrid, p.air5.y);
 			if (p.air8.y <= 0.0) {
 				tStop = tGrid;
 			} else if (dir.y > 1e-4) {
@@ -572,14 +583,15 @@ fragment VlMarchOut vl_march(VlOut in [[stage_in]], constant ShadeFrame &f [[buf
 			float fR = float(exp2(half(-max(y - y0R, 0.0) * invHR)));
 			float dM = sigM * float(exp2(half(-max(y - y0M, 0.0) * invHM)));
 			float dF = 0.0;
-			if (local > 0.0) {
+			// Beyond the fade end the forest contributes exactly zero, even inside the shade grid.
+			if (local > 0.0 && forestCanopyK != 0.0 && (!forestFade || t < p.air5.y) && (p.air3.z <= 0.0 || t > 0.0)) {
 				float3 g = (dir * t - p.grid.xyz) * invGridSpan;
 				float3 edge = min(g, 1.0 - g) * gridSpan;
 				float inGrid = saturate(min(edge.x, min(edge.y, edge.z)) * 0.125);
 				float shade = p.air4.x;
 				if (inGrid > 0.0) shade = mix(p.air4.x, max(saturate((p.air3.y - float(shadeGrid.sample(gridLin, g + gridWrap).r)) * litK), p.air4.x), inGrid);
 				dF = local * shade * (p.air3.z > 0.0 ? saturate(t / p.air3.z) : 1.0) * forestCanopyK;
-				if (p.air5.y > p.air5.x) dF *= 1.0 - smoothstep(p.air5.x, p.air5.y, t);
+				if (forestFade) dF *= 1.0 - smoothstep(p.air5.x, p.air5.y, t);
 			}
 			float ext = lumR * fR + dM + dF * p.mist.w;
 			// (2.0.1 opt) midpoint rule: single FP16 exp2, zero division; stepT = midT * midT is exact exp(-ext * dt)

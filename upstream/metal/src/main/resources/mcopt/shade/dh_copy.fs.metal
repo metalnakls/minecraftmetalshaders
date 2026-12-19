@@ -13,16 +13,40 @@ struct DhCopyIn {
 	float2 texCoord [[user(locn0)]];
 };
 
+// Packed alpha is a discrete code, also on the intermediate RGBA8 copy. Fetch one
+// complete texel so the RGB and its code have the same owner at a silhouette.
+static inline float4 dhCopySample(texture2d<float> src, sampler srcSmplr, float2 uv, bool packed) {
+	constexpr sampler nearestClamp(filter::nearest, address::clamp_to_edge, coord::normalized);
+	return packed ? src.sample(nearestClamp, uv, level(0.0)) : src.sample(srcSmplr, uv);
+}
+
 #ifdef MCOPT_HDR
 fragment float4 main0(DhCopyIn in [[stage_in]], float4 dst [[color(0)]], texture2d<float> src [[texture(MCOPT_SLOT_uCopyTexture)]],
                       sampler srcSmplr [[sampler(MCOPT_SLOT_uCopyTexture)]], constant ShadeLook &sl [[buffer(17)]]) {
-	float4 c = src.sample(srcSmplr, in.texCoord);
+	bool packed = sl.waterShadow.y > 1.5;
+	float4 c = dhCopySample(src, srcSmplr, in.texCoord, packed);
 	if (c.a <= 0.0) discard_fragment();
-	return float4(mix(dst.rgb, shadeLdrToHdr(c.rgb, sl), saturate(c.a)), dst.a);
+	float alpha = dst.a;
+	if (packed) {
+		// Undo dh_far_fade's packing. Only a fully covered LOD owns the ray.
+		// Mode 2: taa.metal uses only -1/16 < alpha < -1/16384 for depth (the ends are clamped).
+		// It also marks full coverage for the near water's shore (terrain_own.metal reads alpha < 0).
+		float code = rint(c.a * 255.0);
+		if (code > 127.5) {
+			float k = (code - 128.0) / 127.0;
+			alpha = -max(k * k / 16.0, 1.0 / 16384.0);
+		}
+		c.a = code / 127.0;
+	} else if (sl.waterShadow.y > 0.5 && c.a == 1.0 && dst.a <= 1.5 && shadeDh(sl, SHADE_DH_SHORE)) {
+		// Mode 1: reserve -1 for full shore coverage without depth. TAA must use its no-depth fallback.
+		// Preserve leaf motion tags (>1.5) where DH's vanilla fade copies alpha 1 over near ground.
+		alpha = -1.0;
+	}
+	return float4(mix(dst.rgb, shadeLdrToHdr(c.rgb, sl), saturate(c.a)), alpha);
 }
 #else
 fragment float4 main0(DhCopyIn in [[stage_in]], texture2d<float> src [[texture(MCOPT_SLOT_uCopyTexture)]],
-                      sampler srcSmplr [[sampler(MCOPT_SLOT_uCopyTexture)]]) {
-	return src.sample(srcSmplr, in.texCoord);
+                      sampler srcSmplr [[sampler(MCOPT_SLOT_uCopyTexture)]], constant ShadeLook &sl [[buffer(17)]]) {
+	return dhCopySample(src, srcSmplr, in.texCoord, sl.waterShadow.y > 1.5);
 }
 #endif

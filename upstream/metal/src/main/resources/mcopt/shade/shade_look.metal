@@ -11,7 +11,7 @@
 // prepended to shade_common.metal, and on its own to the game's pipelines when they draw into the HDR target (their
 // display-referred colours are converted to scene-linear there, see shadeLdrToHdr).
 //
-//   buffer(17)  constant ShadeLook&   CPU-written per frame (mcopt.metal.shade.ShadeLook packs this exact layout, 1216 B)
+//   buffer(17)  constant ShadeLook&   CPU-written per frame (mcopt.metal.shade.ShadeLook packs this exact layout, 1280 B + giScene/giControl with PTGI + pbrSsr with the PBR SSR = ShadeLook.SIZE)
 //   buffer(18)  ShadeGpu              GPU-written (auto-exposure); read by the next frame
 //
 // HDR CONVENTION (mcopt.shade.hdr=true): the world renders into an RGBA16Float target holding PRE-EXPOSED linear Rec.709
@@ -28,9 +28,10 @@ struct ShadeLook {
 	float4x4 celestial;            // 128  rows: world dir -> star space (sun-fixed frame of the tilted sky; stars, Milky Way)
 	float4x4 cloudShadowVP;        // 192  M3 clouds: camera-relative world -> cloud shadow map uv (xy), along the light onto the layer (shade_clouds.metal)
 	float4 sunGeom;    // 256  x sun path tilt (rad), y sun disc angular radius (rad), z moon disc radius (rad), w sun elevation (rad)
-	float4 rainbow;    // 272  x bow colours (1, 0 = legacy), y bow strength over land (1, 0 = sky only), z shower's near edge (blocks), w 0
+	float4 rainbow;    // 272  x bit 0 colours (0 legacy), bits 1..9 secondary loss / 511, 10..16 foot fade %, 17..23 cloud shadow %
+	                   //      y strength over land (0 sky only), z near edge (blocks), w (glow squid) its animation's clock (s; shade_selflit.metal)
 	float4 ambientArt; // 288  rgb ambient tint applied to the sky light, w ground-bounce strength
-	float4 bounce;     // 304  rgb ground albedo for bounce light, w cave minimum light
+	float4 bounce;     // 304  rgb ground albedo for bounce light, w AO previous live fractions (2 x UNORM12, 0 without history)
 	float4 grade0;     // 320  x EV bias, y saturation, z vibrance, w (1.1) the water's clarity (its absorption divided by it; was the unused scene contrast)
 	float4 grade1;     // 336  rgb white-balance gain, w Purkinje strength
 	float4 grade2;     // 352  rgb lift (display), w black floor phi
@@ -46,7 +47,7 @@ struct ShadeLook {
 	float4 wind;       // 512  (M3 weather) xy wind direction (unit, world xz), z rain slant (blocks per block of fall), w snowfall at the camera 0..1
 	float4 clouds0;    // 528  M3 clouds: x cumulus base y, y top y (relative to the camera), z cloud shadow strength (0 off), w 1 = volumetric clouds on (vanilla's off)
 	float4 clouds1;    // 544  M3 clouds: x 1 = the reflection dome holds clouds, y cirrus altitude (relative), zw reserved
-	float4 waterShadow; // 560  M3.4 x the water surface's soft shadow radius (blocks, mcopt.shade.waterShadowSoft; 0 = M3.3's), y FT2 1 = Distant Horizons composites straight into the HDR target (ShadeDh.directFrame), z (FT2.8) the soft shadow's contact
+	float4 waterShadow; // 560  M3.4 x the water surface's soft shadow radius (blocks, mcopt.shade.waterShadowSoft; 0 = M3.3's), y FT2 DH composite (0 bridge, 1 direct, 2 direct with TAA depth), z (FT2.8) the soft shadow's contact
 	                    //       growth (blocks of radius per block of caster height; 0 = M3.4's fixed disc), w (FT2.10) the torch light's
 	                    //       caustics on the bottom of water (mcopt.shade.water.torchCaustics; 0 = FT2.9's water)
 	float4 water;      // 576  (M3.3 wet ground, mcopt.shade.wetAll; was reserved for the water module, unused by it) x 1 = wet-all look, y soaked film roughness, z vegetation's extra roughness, w film reflections' gate (weather_surface.metal)
@@ -67,18 +68,20 @@ struct ShadeLook {
 	                   //      around the camera gets (shadeAirSun; 1 with mcopt.shade.caveAir.sun=false)
 	float4 renderScale;// 720  TAAU dynamic resolution: x render scale (live / output), y texture mip bias (log2), zw live render size (px)
 	float4 exposureCfg;// 736  x EV below the reference, y EV above it (bounds), z adapt-up tau (s), w adapt-down tau (s)
-	float4 dimTint;    // 752  reserved
+	float4 dimTint;    // 752  dimension fog (Overworld xyz: SSGI gain, AO exponent and block light share)
 	float4 flash;      // 768  (M3 weather) xyz unit direction toward a lightning flash (camera-relative), w its light (radiance on a white surface, before exposure)
 	float4 dt;         // 784  x frame dt (s), y time (s, wraps hourly), z cave look strength at the eye, w +1 morning / -1 evening
 	int4 tier;         // 800  x tier (0 P .. 3 U), y feature bits (SHADE_FEATURE_*), z look preset (0 epic, 1 storybook, 2 natural), w debug view
 	float4 gradeIn[3];    // 816  xyz rows of the scene grade + inset matrix, w glow lichen atlas u0, v0, u1
-	float4 gradeOut[3];   // 864  xyz rows of the outset matrix, first w glow lichen atlas v1
-	float4 gradeInInv[3]; // 912  inverse of gradeIn (xyz), w lanes: 0 gem sparkle phase, 1 gem sparkle sensitivity
+	float4 gradeOut[3];   // 864  xyz rows of the outset matrix, w lanes: 0 glow lichen atlas v1, 1 and 2 the glow squid's look, three bytes each
+	                      //      (1: body glow / 2, light points / 4, opacity; 0 = no squid look. 2: iridescence, pulse, wave; shade_selflit.metal)
+	float4 gradeInInv[3]; // 912  inverse of gradeIn (xyz), w lanes: 0 gem sparkle phase, 1 gem sparkle sensitivity, 2 three bytes: the glow squid's
+	                      //      magenta patches, the self-lit mobs' light / 4, the glow of the squid's outline
 	float4 gradeOutInv[3];// 960  inverse of gradeOut (xyz), w lanes: 0 gem strength, 1 ore glow strength, 2 gem range
 	float4 exposureRef;   // 1008 x reference exposure E_ref (CPU, linear), y metering share lambda, z metering key, w 1 = jump (no adaptation)
 	// (1.1) the player's settings (ShadeLook.USER0..3, the settings screen; 1 = as released unless noted)
 	float4 user0;         // 1024 x soft shadows' sun radius (rad), y vignette strength (0.12), z leaves' / plants' light through them, w glowing blocks
-	float4 user1;         // 1040 x Distant Horizons' far water reflection strength, y its screen-space part on (1) / off (0), z foam, w refraction
+	float4 user1;         // 1040 x Distant Horizons' far water reflection strength, y bit 0 its screen-space part on / off, bits 1-5 the DH seam flags (ShadeLook.dhFlags, shadeDh), z foam, w refraction
 	float4 user2;         // 1056 x the sun's glint on water, y beacon radiance multiplier, z (cand. 6) Distant Horizons' sea swell, w its mirrored share
 	float4 user3;         // 1072 x Natural lighting daylight strength 0..2 (0 = Current, 1 = original Natural), y signed normal strength (negative flips Y), z specular, w emission (0 without PBR)
 	float4 user4;         // 1088 (1.2.9) x 1 = the haze and mist over the sky too, up to the border fog's radius (mcopt.shade.skyHaze; shade_post.metal shadeHazeSkyEnd), y > 0 = Minecraft's own sun texture instead of the sky's disc, at this HDR gain (issue #67, mcopt.shade.sun=false, mcopt.shade.sunTexGain; celestial.fs.metal), z the border fog's clouds behind terrain: 0 late ramp, 1 from the fog's start, 2 late only toward a low sun (mcopt.shade.clouds.fogBlend), w the mist's sunlit part's multiple-scattering gain (mcopt.shade.mistSun, 1 = before; shadeHazeInscatterFrom)
@@ -115,13 +118,32 @@ struct ShadeLook {
 	float4 fantasyMagic;   // 1200
 	float4 lavaStill;      // 1216 block/lava_still atlas UV bounds (u0, v0, u1, v1)
 	float4 lavaFlow;       // 1232 block/lava_flow atlas UV bounds (u0, v0, u1, v1)
+	float4 lookEm;         // 1248 x the glowing blocks' look bits (ShadeLook.emissiveLook; shade_m2.metal shadeEmLook), y grade.hueKeep
+	float4 seaLantern;     // 1264 block/sea_lantern atlas sprite (u0, v0, u1, v1; 0 = not found)
 #ifdef MCOPT_GI
-	float4 giScene;       // 1248 camera-relative scene origin, width in blocks (0 before publication)
-	float4 giControl;     // 1264 x = entity receivers, z = pixel capture active, w = replacing baked block light
+	float4 giScene;       // 1280 camera-relative scene origin, width in blocks (0 before publication)
+	float4 giControl;     // 1296 x = entity receivers, z = pixel capture active, w = replacing baked block light
+#endif
+#ifdef SHADE_PBR_SSR
+#ifndef MCOPT_GI
+	float4 _ssrPad[2];    // 1280 where giScene / giControl sit with MCOPT_GI: keeps pbrSsr at 1312 either way
+#endif
+	// (2.1 PBR SSR, pbr_ssr.metal; all 0 without the module compiled in) labPBR screen-space reflections: x strength (0 = off), y the
+	// gate on F x gloss x specular below which the march is skipped (0.05), z the roughness cut-off (labPBR (1 - smoothness)^2)
+	// beyond which the screen contributes nothing (0.55), w the blur scale: the reflection lobe's tangent per unit roughness (1)
+	float4 pbrSsr;        // 1312 (only in the SSR-compiled terrain variants; every other struct ends where it did)
 #endif
 };
 
 // ShadeLook.tier.y feature bits
+// DH 3.3.x. The two debug views show coverage and up-facing terrain for matched comparisons.
+#define SHADE_DH_GRASS 1
+#define SHADE_DH_ABSORPTION 2
+#define SHADE_DH_SHORE 4
+#define SHADE_DH_COVERAGE 8
+#define SHADE_DH_FACES 16
+static inline bool shadeDh(constant ShadeLook &L, int bit) { return ((int(L.user1.y) >> 1) & bit) != 0; }
+
 #define SHADE_FEATURE_HDR 1        // the world draws into the HDR target (shaders output pre-exposed linear radiance)
 #define SHADE_FEATURE_BLOOM 2
 #define SHADE_FEATURE_AUTO_EXPOSURE 4
@@ -164,6 +186,12 @@ struct ShadeResources {
 	texture2d<half> cloudScreen; // 14 M3 clouds: RGBA16F the same for this frame's view (no TAA jitter), reconstructed history
 	texture2d<half> waterSwell;  // 15 (2.0.1 opt) RGBA16F 256^2 mipmapped baked sea swell (xy unit slope, z height, w |slope|^2 for Toksvig variance)
 	texture2d<float> oreMask;   // 16 gem ore lookup and grain masks
+#ifdef SHADE_AO
+	texture2d<half> aoPrev;      // 17 AO history, RG16F visibility and linear depth
+#ifdef SHADE_SSGI
+	texture2d<half> ssgiPrev;    // 18 RGBA16F incident diffuse RGB and cosine-weighted hit fraction
+#endif
+#endif
 };
 
 // (cloudlike fog) Before the blue motes moved into the fog's own march (fog.metal fogMoteGlow), the final pass needed a copy of
@@ -220,11 +248,77 @@ static inline float3 shadeLottesInverse(float3 y, float4 t) {
 }
 
 // Scene-linear, pre-exposed Rec.709 -> linear display value (0..output.x), without the dither and the OETF.
-static inline float3 shadeDisplay(float3 x, constant ShadeLook &L) {
-	float3 c = max(shadeRows(L.gradeIn, max(x, 0.0)), 0.0);
-	c = min(shadeLottes(c, L.tonemap), L.output.x);
+static inline float3 shadeDisplayCore(float3 c0, constant ShadeLook &L) {
+	float3 c = min(shadeLottes(c0, L.tonemap), L.output.x);
 	float3 y = max(shadeRows(L.gradeOut, c), 0.0);
 	return max(y * L.grade3.rgb + L.grade2.rgb, 0.0);
+}
+
+static inline float3 shadeDisplay(float3 x, constant ShadeLook &L) {
+	return shadeDisplayCore(max(shadeRows(L.gradeIn, max(x, 0.0)), 0.0), L);
+}
+
+// ---- (grade.hueKeep) hue-keeping display transform ---------------------------------------------------------------------
+// shadeDisplay's curve runs per channel, so a saturated bright colour drifts towards its strongest neighbour as the channels
+// reach the shoulder one after another: lava and fire (red with rising green) turn yellow, then white. shadeHueKeep takes
+// the per-channel result y and keeps its value (max), its saturation (max - min) and so its path to white, but puts the
+// middle channel back where the graded scene colour c had it between min and max: the scene's hue. The luminance may only
+// go DOWN to y's (when the kept hue is brighter, e.g. a blue sky's green rises), never up: raising it by a gain lifted
+// the bottom channel with the top one clamped, and an orange (1, .45, .1) whose middle channel the keep had lowered came
+// out salmon-pink (lv_ab1, look=iteration). An orange that is darker than the yellow it would have skewed to is the point.
+// Blue on top: keeping an RGB hue there pushes a bright sky from blue towards violet, so the keep fades out as blue leads
+// the other two (to a quarter of s when blue leads by the full range). It acts only in the highlights (top channel from
+// 0.45 to 0.9 of display white): below that the curve is near-linear and the hue barely moves anyway. And it fades out
+// as y nears white (its saturation (top - bottom) / top from 0.35 down to 0.12): a red-orange hue kept on an almost
+// white pixel reads pink (a lava vein, the sun's glow at sunset), while the per-channel path there goes through pale
+// yellow to white, as a hot body does. Last, only strongly saturated scene colours get it: sat, the scene colour's
+// (max - min) / max BEFORE the grade matrix (so the gate does not move with the style's saturation and inset or the time
+// of day), from 0.88 to 0.96. Lava ((1, .1-.25, .02-.04): S .96-.98) gets it fully; torch and fire flames (yellow-orange,
+// S ~.85-.9) little; golden-hour haze, clouds and the sun's glow keep the old golden skew. At sunset the ungated keep
+// (ab2, 0.6) turned the glow from gold (29°) to peach (24°), and a 0.75-0.9 gate still took the sun's glint core from
+// 41° to 30° (ab3): its scene S sits in the 0.75-0.9 band. The final pass cannot tell an emitter from a lit surface:
+// strongly saturated ALBEDO in bright sun (orange/red wool, pumpkin, poppy, gold, red sand) passes the same gate and comes
+// out darker and deeper than per channel (rev8 sim, epic: orange wool Y -26%, gold -12%; iteration up to -40%).
+// Where the gate is open the keep also holds the scene's saturation (h's bottom channel at yhi (1 - sat) if that is lower
+// than y's): per channel, the shoulder lifted lava's weak channels and turned a deep orange body salmon-cream at +2..+4 EV
+// in the darker styles (lv3, iteration: lava body S .53, magma veins .49). A hot body still goes to white: the whole keep
+// fades out as the brightest graded channel goes from 6 to 24 (WHITE is 12), past where an emitter's body sits.
+// Assumes grade2.rgb = 0 and grade3.rgb = 1 (no tinted lift or gain: the order of c's channels is taken as y's); a tinted
+// lift would give near-greys a random hue, so weaken or skip the keep if one is ever added.
+// It is lossy, so it is used only in the final pass and the hand; shadeDisplay stays exactly invertible (shadeLdrToHdr,
+// the Distant Horizons bridge). s = 0: y unchanged (one compare).
+static inline float3 shadeHueKeep(float3 c, float3 y, float s, float cap, float3 scene) {
+	if (s <= 0.0) return y;
+	float yhi = max(max(y.r, y.g), y.b);
+	float loGate = 0.45 * cap;
+	if (yhi <= loGate) return y;
+	float3 sc = clamp(scene, 0.0, 1e4); // a half-float overflow (inf) must not reach the ratio
+	float shi = max(max(sc.r, sc.g), sc.b), slo = min(min(sc.r, sc.g), sc.b);
+	if (shi <= 1e-9 || slo >= 0.12 * shi) return y; // sat <= 0.88: sky, foliage, sand, sunset haze bail out division-free
+	float sat = (shi - slo) / shi;
+	c = min(c, 1e4); // far past where the keep acts (it is faded out above 24)
+	float chi = max(max(c.r, c.g), c.b), clo = min(min(c.r, c.g), c.b);
+	float ylo = min(min(y.r, y.g), y.b);
+	float range = chi - clo;
+	if (range < 1e-6 * chi + 1e-9) return y; // grey: no hue to keep
+	s *= smoothstep(0.88, 0.96, sat); // strongly saturated colours only (emitters AND sunlit saturated albedo): haze keeps its skew
+	s *= 1.0 - 0.75 * saturate((c.b - max(c.r, c.g)) / range);
+	s *= smoothstep(0.12, 0.35, (yhi - ylo) / max(yhi, 1e-6)); // near white: the per-channel path (pale yellow), not pink
+	s *= smoothstep(loGate, 0.9 * cap, yhi); // only where the shoulder bends hues (scales with full-HDR cap)
+	s *= 1.0 - smoothstep(6.0, 24.0, chi); // far past white: the per-channel path to white
+	if (!(s > 1e-4)) return y; // also catches a NaN strength
+	float lo = yhi * (1.0 - max((yhi - ylo) / max(yhi, 1e-6), sat)); // the scene's saturation, not the shoulder's
+	float3 h = lo + (yhi - lo) * ((c - clo) / range);
+	const float3 w = float3(0.2126, 0.7152, 0.0722);
+	h = min(h * min(dot(y, w) / max(dot(h, w), 1e-6), 1.0), max(yhi, cap));
+	return mix(y, h, s);
+}
+
+// shadeDisplay with the hue keep (strength L.lookEm.y): the final pass and the hand. Shares gradeIn across display + hueKeep.
+static inline float3 shadeDisplayFinal(float3 x, constant ShadeLook &L) {
+	float3 c0 = max(shadeRows(L.gradeIn, max(x, 0.0)), 0.0);
+	float3 y = shadeDisplayCore(c0, L);
+	return shadeHueKeep(c0, y, L.lookEm.y, 1.0, x);
 }
 
 // ---- (fantasy style) the scene grade: teal shadows, magenta midtones, gold highlights -------------------------------
