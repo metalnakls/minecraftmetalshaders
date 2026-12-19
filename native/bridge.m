@@ -25,6 +25,7 @@
 @end
 
 static NSString *adapter = @"\n"
+"static_assert(sizeof(ShadeLook) == 1280);\n"
 "struct HZParams { float strength; uint linearInput; uint outputEncoding; float nearWeight; float halation; float peak; uint tone; uint grade; uint expose; float hdrSceneBrightness; uint scaled; };\n"
 "fragment float4 hz_sky_background(ShadeFsOut in [[stage_in]], texture2d<half> lut [[texture(0)]], texture2d<half> aurora [[texture(1)]], constant uint &linearOutput [[buffer(0)]], constant ShadeFrame &F [[buffer(16)]], constant ShadeLook &L [[buffer(17)]]) {\n"
 " float2 ndc = float2(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);\n"
@@ -127,12 +128,13 @@ static NSString *adapter = @"\n"
 " }\n"
 " if (p.tone != 0) {\n"
 "  float3 y;\n"
-"  if (p.peak <= 1.0) y = shadeDisplay(c, L);\n"
+"  if (p.peak <= 1.0) y = shadeDisplayFinal(c, L);\n"
 "  else {\n"
-"   float3 graded = max(shadeRows(L.gradeIn, c * p.hdrSceneBrightness), 0.0);\n"
-"   graded = shadeLottes(graded, L.tonemap);\n"
+"   float3 inputGrade = max(shadeRows(L.gradeIn, c * p.hdrSceneBrightness), 0.0);\n"
+"   float3 graded = shadeLottes(inputGrade, L.tonemap);\n"
 "   y = max(shadeRows(L.gradeOut, graded), 0.0);\n"
 "   y = max(y * L.grade3.rgb + L.grade2.rgb, 0.0);\n"
+"   y = shadeHueKeep(inputGrade, y, L.lookEm.y, p.peak, c);\n"
 "   y = shadeBlackFloor(y, L.grade2.w);\n"
 "  }\n"
 "  if (p.peak <= 1.0) y = shadeBlackFloor(y, L.grade2.w);\n"
@@ -262,7 +264,7 @@ static void blackbody(float kelvin, float *out) {
     for(int i=0;i<3;i++) out[i]/=lum;
 }
 // ShadeLook.java's Epic display curve, packed at shade_look.metal's original offsets.
-enum { HZLookBytes = 1248 }; // ShadeLook without MCOPT_GI
+enum { HZLookBytes = 1280 }; // ShadeLook without MCOPT_GI
 static void fillLook(float *l, const float *tone) {
     memset(l,0,HZLookBytes);
     const float peak=fmaxf(tone[0],1.0f), a=tone[1], d=0.97f;
@@ -271,6 +273,7 @@ static void fillLook(float *l, const float *tone) {
     l[384/4+0]=a; l[384/4+1]=d; l[384/4+2]=(float)b;
     l[384/4+3]=(float)(ma/0.20-mad*b);
     l[400/4]=peak;
+    l[1248/4+1]=0.6f; // ShadeLook.PRESET_HUE_KEEP across all four upstream profiles
     l[256/4+1]=0.034906586f; // source sun disc radius (2 degrees)
     l[256/4+2]=0.01134464f;  // moon disc radius (0.65 degree)
     l[320/4+2]=tone[5];

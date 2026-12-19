@@ -15,6 +15,15 @@ checkout and the project compiler. Reuse MCR's target directory.
    adjustments. `build.rs` applies the wave and sky edits when assembling the
    library. The mod also supplies the WGSL stages under `shaders/`.
 
+For 7.0 the provider uses Horizon’s existing ProviderV1 with wgpu 31.0.1.
+The frame header follows the SDK field offsets including dynamic lights and
+held items. The mod packs the 1280-byte ShadeLook and 624-byte CloudParams.
+Water currents use the upstream eight-second drift period and two-second
+crossfade. The local waterfall thickness and foam controls remain separate.
+The End uses the upstream 0.35 EV lift limit. The Overworld keeps the
+local 1.75 EV cave limit and 0.6 EV outdoor night limit.
+Include both MIT notices under `upstream/LICENSES/` when packaging.
+
 The engine owns the saved selection `horizon:metal_scene`, loads
 `config/mcopt.properties` then `shaderpacks/.horizon-options/metal_scene.txt`
 and submits commands. Removing the provider leaves the saved choice intact.

@@ -20,7 +20,7 @@ static inline bool shadeTorchTint(float3 tint) {
 
 // Local leaf transmission and cave lighting for Horizon terrain.
 static float3 hzLit2(half3 albedo, half3 n, half sky, half block, half shadow, bool thin, bool foliage, constant ShadeFrame &f,
-						constant ShadeLook &L, bool leaf = false, float3 toEye = float3(0.0)) {
+						constant ShadeLook &L, bool leaf = false, float3 toEye = float3(0.0), half3 tint = half3(1.0h)) {
 	if (!shadeFeature(L, SHADE_FEATURE_LIGHT_V2)) return shadeLit(albedo, n, sky, block, shadow, thin, foliage, f);
 	float3 Ld = f.lightDirWorld.xyz;
 	half nl = half(dot(float3(n), Ld));
@@ -56,9 +56,7 @@ static float3 hzLit2(half3 albedo, half3 n, half sky, half block, half shadow, b
 	}
 	// warm fill where the sun doesn't reach: what the sunlit ground and walls around bounce back
 	half3 fill = sun * (half(L.ambientArt.w) * (half(1.0) - shadow * saturate(nl)) * g * g * gate) * half3(L.bounce.rgb);
-	// block light: F(b) = 2.2 b^7 + 0.55 b^2.4 (normalized to 1 at b = 1), a little weaker in daylight
-	half b7 = block * block * block; b7 = b7 * b7 * block;
-	half F = (half(2.2) * b7 + half(0.55) * pow(max(block, half(1e-3)), half(2.4))) * half(1.0 / 2.75);
+	half F = block > 0.0h ? shadeBlockCurve(block, shadeIndoor(sky, f), L) : 0.0h;
 	if (L.user2.w > 0.0) F = mix(F, half(pow(max(float(block), 1e-3), 2.6)), half(0.5 * L.user2.w));
 	half day = half(saturate(f.sunDirWorld.w * 4.0 + 0.2));
 	half3 torch = half3(shadeTorchSpectrum(f.ambientBlock.xyz, float(block))) * F * (half(1.0) - half(0.25) * smoothstep(half(0.5), half(1.0), sky) * day);
@@ -93,7 +91,9 @@ static float3 hzLit2(half3 albedo, half3 n, half sky, half block, half shadow, b
 		float wet = f.weather.x * smoothstep(14.0 / 15.0, 1.0, float(sky));
 		daylight = mix(daylight, float3(shadeLuma(daylight)), 0.16 * wet);
 	}
-	float3 lit = (daylight + float3(albedo) * float3(torch + minimum)) * float(face);
+	half ember = block > 0.0h ? shadeEmberWeight(albedo, tint, sky, f, L) : 0.0h;
+	half3 reflected = shadeEmberAlbedo(albedo, ember);
+	float3 lit = (daylight + float3(reflected * torch) + float3(albedo * minimum)) * float(face);
 	if (L.user2.z > 0.0 && dot(toEye, toEye) > 1e-4 && dot(toEye, toEye) < 2304.0) {
 		float distance = length(toEye);
 		float fresnel = pow(1.0 - saturate(dot(float3(n), toEye / distance)), 8.0);

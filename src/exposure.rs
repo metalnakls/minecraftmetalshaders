@@ -101,7 +101,13 @@ impl ExposureState {
         } else {
             0.0
         };
-        let meter_up = 1.75 - (1.75 - 0.6) * night * outdoor;
+        // ShadeLook.pack bounds the End separately so its dark sky cannot
+        // wash out the islands. Keep the Overworld cave and night limits.
+        let meter_up = if frame.dimension == ExposureDimension::End {
+            0.35
+        } else {
+            1.75 - (1.75 - 0.6) * night * outdoor
+        };
         let metering = frame.metering.clamp(0.0, 1.0);
         let reference =
             reference * (frame.ev + frame.night_ev * night - 0.7 * rain * outdoor).exp2();
@@ -190,6 +196,17 @@ mod tests {
         assert_eq!(cave.config[1], 1.75);
         // The atmosphere itself still affects eye exposure, but this sealed room receives no sky.
         assert_eq!(storm_cave.config[1], cave.config[1]);
+        let mut state = ExposureState::default();
+        for (dimension, limit) in [
+            (ExposureDimension::End, 0.35),
+            (ExposureDimension::Nether, 1.75),
+            (ExposureDimension::Overworld, 1.75),
+        ] {
+            frame.dimension = dimension;
+            let params = state.update(frame, now);
+            assert_eq!(params.config[1], limit);
+            assert_eq!(params.reference[3], 1.0);
+        }
         assert!(storm_cave.reference[0] / cave.reference[0] > 0.68);
     }
 }

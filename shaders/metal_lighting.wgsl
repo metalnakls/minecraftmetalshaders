@@ -99,7 +99,7 @@ fn metal_surface_light(position: vec3<f32>, normal: vec3<f32>, light: vec2<f32>,
     ambient *= g * select(1.0, select(1.35, 1.15, leaves), foliage);
     var bounce = sunlight * (0.06 * (1.0 - 0.7 * frame.rain) * (1.0 - shadow * max(n_dot_l, 0.0)) * g * g * gate)
         * vec3(0.62, 0.56, 0.44);
-    let torch_level = (2.2 * pow(block, 7.0) + 0.55 * pow(max(block, 0.001), 2.4)) / 2.75;
+    let torch_level = 0.76 * pow(block, 9.0) + 0.24 * pow(max(block, 0.001), 3.2);
     let extended_torch = mix(torch_level, pow(max(block, 0.001), 2.6), 0.5 * fantasy);
     let day = clamp(frame.mods[0].w * 4.0 + 0.2, 0.0, 1.0);
     let torch = mix(vec3(1.0, 0.40, 0.10), vec3(1.0, 0.77, 0.51), smoothstep(0.0, 1.0, block))

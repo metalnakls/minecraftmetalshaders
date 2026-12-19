@@ -83,6 +83,9 @@ static ShadeLook hzLook(constant HorizonFrame &h) {
     l.tier.y = SHADE_FEATURE_LIGHT_V2 | SHADE_FEATURE_HAZE;
     l.ambientArt = float4(1.0, 1.0, 1.0, 0.06 * (1.0 - 0.7 * h.rain));
     l.bounce = float4(0.62, 0.56, 0.44, 0.0);
+    // ShadeLook.emissiveLook defaults for lava and the outdoor plant response.
+    l.lookEm.x = float(1 | (100 << 2) | (100 << 12) | (4 << 20));
+    l.user0.w = 1.0;
     l.grade0.w = 1.0; l.user0.z = 1.0;
     l.fogR = float4(float3(0.000088, 0.000192, 0.0004) * (0.12 * (1.0 + h.rain)), 48.0);
     l.fogM = float4(h.mods[7].y, 10.0 * (1.0 + 2.0 * h.rain), 67.0, 0.9 - 0.3 * h.rain);
@@ -288,7 +291,9 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
     bool thin = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.9;
     float3 radiance;
     if ((tags & 8u) != 0u && frame.eye_in < 2u) {
-        radiance = shadeLavaSurface(texel.rgb, p + float3(frame.camera_position), frame.mods[7].x, 1.0);
+        float3 glow = shadeLavaGlow(texel.rgb, shadeWaterXZ(p.xz, sf),
+            1.0 - smoothstep(48.0, 96.0, length(p)), frame.dimension < 0, sl);
+        radiance = shadeLavaSurface(texel.rgb, p + float3(frame.camera_position), frame.mods[7].x, glow);
     } else if (dimensionLit) {
         radiance = shadeLitDims(half3(albedo), half3(n), half(in.light.x),
             half(visibility), thin, foliage, p, sf, sl);
@@ -299,6 +304,7 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
         ShadeWaterParams wp = {};
         wp.state = float4(1.0, 0.0, frame.wetness, 1.0);
         wp.tune = cloud.water;
+        wp.swell2 = float4(-1.0, 0.0, SHADE_WATER_CALM, SHADE_WATER_RIPPLE);
         if (wp.tune.z <= 0.0) wp.tune.y = 0.0;
         sl.vl = cloud.waterTint;
         sl.grade0.w = cloud.waterArt.x;
