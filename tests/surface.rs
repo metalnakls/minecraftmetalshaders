@@ -167,7 +167,10 @@ override BAKED_SHADE: f32 = 1.0;
      o.uv = vec2(uv.x * 4.0 - 0.125 + PAN, uv.y * 0.125);
      // At one texel per input pixel, the alternating stripe is exactly
      // at Nyquist. A half-texel shift must not reverse the entire pattern.
-     if PAN >= 3.0 {
+     if PAN >= 4.0 {
+         // Same one-texel footprint rotated 45 degrees on a sloping face.
+         o.uv = vec2((uv.x + uv.y) * 0.70710678 + PAN - 4.0, (uv.y - uv.x) * 0.125);
+     } else if PAN >= 3.0 {
          o.uv = vec2(uv.x * 0.5 + PAN - 3.0 - 0.234375, uv.y * 0.5);
      } else if PAN >= 2.0 {
          o.uv = vec2(uv.x + PAN - 2.0, uv.y);
@@ -692,6 +695,11 @@ override BAKED_SHADE: f32 = 1.0;
     for value in nyquist {
         assert!((value[1] - samples[3][1]).abs() < 0.003, "{nyquist:?}");
     }
+    let diagonal = [0.0, 0.25, 0.5, 0.75, 1.0].map(|x| pan(4.0 + x / 16.0));
+    eprintln!("diagonal one texel per pixel {diagonal:?}");
+    for value in diagonal {
+        assert!((value[1] - samples[3][1]).abs() < 0.003, "{diagonal:?}");
+    }
     // Two pixels per texel still resolve the individual dark and bright stripes.
     assert!(pan(3.0 + 1.0 / 16.0)[1] - pan(3.0)[1] > 0.5);
     let wave = draw(&water);
@@ -788,6 +796,11 @@ override BAKED_SHADE: f32 = 1.0;
     let open = run(0.0, &room, 1.0, 1.0, true, false, [0.0; 2]);
     assert_eq!(missed, covered, "near cascade lost the roof");
     assert!(open[0] > covered[0], "real opening should admit light");
+    // A tiny interpolation error in a fully exposed face must not
+    // switch abruptly to the blocked fallback map.
+    let ridge = pipe(false, 1.0, false, 0.9999);
+    let ridge_light = draw(&ridge);
+    assert!((ridge_light[0] - day[0]).abs() < 0.005, "{ridge_light:?} vs {day:?}");
     let near_shadow = run(0.0, &solid, 1.0, 0.2, true, false, [0.0; 2]);
     let far_shadow = run(0.0, &solid, 0.2, 1.0, false, false, [0.0; 2]);
     let air_fog = run(0.0, &solid, 0.2, 1.0, true, true, [0.0; 2]);

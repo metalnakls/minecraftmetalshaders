@@ -184,7 +184,10 @@ static float4 hzSprite(texture2d_array<float> atlas, sampler host, float2 uv,
     // At one texel per pixel the finest alternating pattern can invert
     // between adjacent frames. Reach the first filtered mip here. Taper
     // back to the ordinary LOD by four texels and preserve magnification.
-    float footprint2 = max(dot(x, x), dot(y, y));
+    // Use the major axis of the projected pixel. The longer screen
+    // derivative alone underestimates an oblique slope by up to sqrt(2).
+    float xx = dot(x, x), yy = dot(y, y), xy = dot(x, y);
+    float footprint2 = 0.5 * (xx + yy + length(float2(xx - yy, 2.0 * xy)));
     float lod = 0.5 * log2(max(1.0, footprint2));
     lod += smoothstep(0.25, 1.0, footprint2) * (1.0 - smoothstep(0.0, 2.0, lod));
     return atlas.sample(tile, uv, index, level(lod));
@@ -283,18 +286,24 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
     float4 nearClip = nearFrame.shadow_view_proj * float4(p, 1.0);
     float nearEdge = max(abs(nearClip.x), abs(nearClip.y));
     bool foliage = (tags & 6u) != 0u;
-    // No PCSS taps or unshadowed reflections where the sky cannot reach.
+    bool thin = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.9;
+    // Opaque surfaces below the direct-light gate or facing away have
+    // no shadow-dependent light. Water still uses visibility for reflections.
+    bool receivesSun = in.light.y > 10.0 / 15.0 &&
+        (thin || foliage || dot(n, sf.lightDirWorld.xyz) > 0.0);
     float visibility = 0.0;
-    if (frame.dimension != 0 || in.light.y > 0.3) {
-        bool sheltered = frame.dimension == 0 && !foliage && in.light.y < 1.0;
-        if (sheltered || !nearFrame.has_shadow || nearEdge > 0.84 || nearClip.z <= 0.001 || nearClip.z >= 0.999)
+    if (frame.dimension != 0 || receivesSun || (fluid && in.light.y > 0.3)) {
+        // Interpolated sky can fluctuate just below 1.0 on a sunlit
+        // slope. Ease in the roof check over the last light level.
+        float shelter = frame.dimension == 0 && !foliage
+            ? 1.0 - smoothstep(14.0 / 15.0, 1.0, in.light.y) : 0.0;
+        if (shelter > 0.0 || !nearFrame.has_shadow || nearEdge > 0.84 || nearClip.z <= 0.001 || nearClip.z >= 0.999)
             fallback = hzShadow(p, n, in.clip.xy, fallback, frame, shadow, compare, false, foliage);
         visibility = hzShadow(p, n, in.clip.xy, fallback, nearFrame, nearMap, compare, true, foliage);
-        if (sheltered) visibility = min(visibility, fallback);
+        visibility = mix(visibility, min(visibility, fallback), shelter);
     }
     if (frame.dimension == 0 && in.light.y > 0.3 && visibility > 0.0)
         visibility *= shadeCloudShadow(p, sl, cloudShadow);
-    bool thin = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.9;
     float3 radiance;
     if ((tags & 8u) != 0u && frame.eye_in < 2u) {
         float3 glow = shadeLavaGlow(texel.rgb, shadeWaterXZ(p.xz, sf),
