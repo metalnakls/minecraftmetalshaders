@@ -10,25 +10,28 @@ fn metal_ambient(normal: vec3<f32>) -> vec3<f32> {
 }
 
 fn metal_shadow(position: vec3<f32>, normal: vec3<f32>, sky: f32) -> f32 {
+    let fallback = smoothstep(13.0 / 15.0, 1.0, sky);
     if frame.has_shadow == 0u {
-        return smoothstep(0.55, 1.0, sky);
+        return fallback;
     }
     let grazing = 1.0 - abs(dot(normal, metal_light_direction()));
     let world_texel = 2.0 * frame.shadow_distance / frame.shadow_resolution;
-    let p = shadow_position(position + normal * world_texel * (0.12 + 0.7 * grazing));
-    let edge = max(abs(p.x - 0.5), abs(p.y - 0.5)) * 2.0;
+    let clip = frame.shadow_view_proj * vec4(position + normal * world_texel * (0.12 + 0.7 * grazing), 1.0);
+    let edge = max(abs(clip.x), abs(clip.y));
+    let p = vec3(shadow_distort(clip.xy) * vec2(0.5, -0.5) + 0.5, clip.z);
+    let fade = smoothstep(0.85, 0.996, edge);
     if edge >= 0.996 || p.z <= 0.0 || p.z >= 1.0 {
-        return smoothstep(0.55, 1.0, sky);
+        return fallback;
     }
     let size = vec2<i32>(textureDimensions(shadow_map));
     let texel = 1.0 / vec2<f32>(size);
     let depth_scale = length(vec3(frame.shadow_view_proj[0].z,
         frame.shadow_view_proj[1].z, frame.shadow_view_proj[2].z));
-    let bias = (0.00007 + 0.00012 * grazing) * min(1.0, (740.0 + 2.0 * frame.shadow_distance) * depth_scale);
+    let bias = min(world_texel, 0.125) * (0.25 + 0.5 * grazing) * depth_scale;
     let receiver = p.z - bias;
     if frame.mods[7].w <= 0.0 {
         let shadow = textureSampleCompareLevel(shadow_map, shadow_sampler, p.xy, receiver);
-        return mix(shadow, smoothstep(0.55, 1.0, sky), smoothstep(0.89, 0.996, edge));
+        return mix(shadow, fallback, fade);
     }
     var blocker = 0.0;
     var count = 0.0;
@@ -43,7 +46,7 @@ fn metal_shadow(position: vec3<f32>, normal: vec3<f32>, sky: f32) -> f32 {
         }
     }
     if count == 0.0 {
-        return textureSampleCompareLevel(shadow_map, shadow_sampler, p.xy, receiver);
+        return mix(textureSampleCompareLevel(shadow_map, shadow_sampler, p.xy, receiver), fallback, fade);
     }
     // Blocker distance in world units times the original sun's angular radius.
     let distance = (receiver - blocker / count) / max(depth_scale, 1e-6);
@@ -56,11 +59,11 @@ fn metal_shadow(position: vec3<f32>, normal: vec3<f32>, sky: f32) -> f32 {
         let offset = vec2(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / 12.0);
         light += textureSampleCompareLevel(shadow_map, shadow_sampler, p.xy + offset * radius * texel, receiver);
     }
-    return mix(light / 12.0, smoothstep(0.55, 1.0, sky), smoothstep(0.89, 0.996, edge));
+    return mix(light / 12.0, fallback, fade);
 }
 
 fn metal_surface_light(position: vec3<f32>, normal: vec3<f32>, light: vec2<f32>,
-    colored_light: vec3<f32>, tags: u32, thin: bool, entity: bool) -> vec3<f32> {
+    colored_light: vec3<f32>, tags: u32, thin: bool) -> vec3<f32> {
     let sky = light.y;
     let block = light.x;
     let leaves = (tags & 2u) != 0u;
@@ -81,10 +84,10 @@ fn metal_surface_light(position: vec3<f32>, normal: vec3<f32>, light: vec2<f32>,
     }
     var shadow = 1.0;
     if sky > 0.2 && diffuse > 0.0 {
-        let receiver = position + metal_light_direction() * select(0.0, 0.1, entity);
-        shadow = metal_shadow(receiver, normal, sky);
+        shadow = metal_shadow(position, normal, sky);
     }
-    let gate = select(sky * sky * sky * sky, smoothstep(0.3, 0.8, sky), frame.has_shadow != 0u);
+    if !thin && !foliage && n_dot_l <= 0.0 { diffuse = 0.0; }
+    let gate = smoothstep(10.0 / 15.0, 1.0, sky);
     let sunlight = metal_direct_light();
     var direct = sunlight * (diffuse * shadow * gate);
     let g = sky / (4.0 - 3.0 * sky);

@@ -23,7 +23,7 @@ fn metal_dimension_entity_light(input: EntityInput, thin: bool) -> vec3<f32> {
     }
     // At zero skylight the common model supplies the same torch and minimum light as shadeLitDims.
     let base = metal_surface_light(input.position, normal, vec2(input.light.x, 0.0),
-        input.colored_light, 0u, thin, true);
+        input.colored_light, 0u, thin);
     let face = 1.0 - 0.06 * abs(normal.x) * (1.0 - abs(normal.y));
     return base + dimension_light * face;
 }
@@ -58,7 +58,7 @@ fn entity(input: EntityInput) -> Surface {
     if input.full_light {
         return Surface(vec4(albedo * input.lightmap * input.shade, texel.a));
     }
-    let light = metal_surface_light(input.position, input.normal, input.light, input.colored_light, 0u, particle, true);
+    let light = metal_surface_light(input.position, input.normal, input.light, input.colored_light, 0u, particle);
     // Match terrain rain response without bleaching torchlit interiors.
     let wet = frame.rain * smoothstep(14.0 / 15.0, 1.0, input.light.y)
         * (1.0 - smoothstep(0.5, 1.0, input.light.x));

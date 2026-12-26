@@ -37,7 +37,10 @@ static float3 hzLit2(half3 albedo, half3 n, half sky, half block, half shadow, b
 		ndl = 0.35h + 0.55h * saturate(nl)
 			+ half(L.user0.z) * (0.22h * saturate(-nl) + 0.38h * forward);
 	}
-	half gate = f.flags.z != 0 ? smoothstep(half(0.3), half(0.8), sky) : sky * sky * sky * sky;
+	// Diffuse skylight propagates sideways through openings. Reserve full
+	// direct sun for exposed surfaces and keep ambient and torch light separate.
+	half gate = smoothstep(half(10.0 / 15.0), half(1.0), sky);
+	if (!thin && !foliage && nl <= 0.0h) ndl = 0.0h;
 	half3 sun = half3(f.sunColor.xyz);
 	half3 direct = sun * (ndl * shadow * gate);
 	float2 axis = shadeSkyAxis(f);

@@ -780,6 +780,14 @@ override BAKED_SHADE: f32 = 1.0;
         on_screen[0] > reflected_water[0],
         "the resolved cloud history must override the dome on screen"
     );
+    // A partly skylit room with an empty near map must still see a
+    // roof recorded by the full map. Compare against both maps blocked.
+    let room = pipe(false, 1.0, false, 13.0 / 15.0);
+    let covered = run(0.0, &room, 0.2, 0.2, true, false, [0.0; 2]);
+    let missed = run(0.0, &room, 0.2, 1.0, true, false, [0.0; 2]);
+    let open = run(0.0, &room, 1.0, 1.0, true, false, [0.0; 2]);
+    assert_eq!(missed, covered, "near cascade lost the roof");
+    assert!(open[0] > covered[0], "real opening should admit light");
     let near_shadow = run(0.0, &solid, 1.0, 0.2, true, false, [0.0; 2]);
     let far_shadow = run(0.0, &solid, 0.2, 1.0, false, false, [0.0; 2]);
     let air_fog = run(0.0, &solid, 0.2, 1.0, true, true, [0.0; 2]);

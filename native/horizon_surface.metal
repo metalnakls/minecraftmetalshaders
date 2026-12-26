@@ -119,14 +119,18 @@ static float hzShadow(float3 p, float3 n, float2 pixel, float fallback, constant
     float grazing = 1.0 - abs(dot(n, f.mods[0].xyz));
     float texelWorld = 2.0 * f.shadow_distance / f.shadow_resolution;
     float4 c = f.shadow_view_proj * float4(p + n * texelWorld * (0.12 + 0.7 * grazing), 1.0);
+    // Caster bounds are square in light space. Distortion magnifies the
+    // centre and compresses the corners, so fade before that warp.
+    float edge = max(abs(c.x), abs(c.y));
     c.xy /= length(c.xy) * f.shadow_distortion + 1.0 - f.shadow_distortion;
     float2 uv = c.xy * float2(0.5, -0.5) + 0.5;
-    float edge = max(abs(c.x), abs(c.y));
     if (edge >= 0.996 || c.z <= 0.0 || c.z >= 1.0) return fallback;
     float depthScale = length(float3(f.shadow_view_proj[0].z,
         f.shadow_view_proj[1].z, f.shadow_view_proj[2].z));
-    float biasScale = min(1.0, (740.0 + 2.0 * f.shadow_distance) * depthScale);
-    float z = c.z - (0.00007 + 0.00012 * grazing) * biasScale;
+    // Bias in blocks. A fixed depth offset detaches feet and thin roofs
+    // as the shadow volume grows. Both maps share the same depth span.
+    float bias = min(texelWorld, 0.125) * (0.25 + 0.5 * grazing);
+    float z = c.z - bias * depthScale;
     float2 texel = 1.0 / float2(map.get_width(), map.get_height());
     float fade = smoothstep(0.85, 0.996, edge);
     float distance = length(p);
@@ -273,18 +277,20 @@ static float4 hzSurface(HzSurfaceIn in, HZ_SURFACE_ARGS) {
     if (chroma > half(0.06))
         biome = mix(half3(shadeLumaH(tint)), tint, half(0.78));
     float3 albedo = float3(shadeToLinear(half3(texel.rgb) * biome));
-    float fallback = frame.dimension == 1 ? 1.0 : smoothstep(0.75, 0.95, in.light.y);
-    // A solid inner sample only needs the near map. Blend into the far cascade
-    // across the inner map's edge, and fall back to skylight outside both maps.
+    float fallback = frame.dimension == 1 ? 1.0 : smoothstep(13.0 / 15.0, 1.0, in.light.y);
+    // Below open sky the full caster list can contain a roof missing
+    // from the near pass. Respect that blocker just as block entities do.
     float4 nearClip = nearFrame.shadow_view_proj * float4(p, 1.0);
     float nearEdge = max(abs(nearClip.x), abs(nearClip.y));
     bool foliage = (tags & 6u) != 0u;
     // No PCSS taps or unshadowed reflections where the sky cannot reach.
     float visibility = 0.0;
     if (frame.dimension != 0 || in.light.y > 0.3) {
-        if (!nearFrame.has_shadow || nearEdge > 0.84 || nearClip.z <= 0.001 || nearClip.z >= 0.999)
+        bool sheltered = frame.dimension == 0 && !foliage && in.light.y < 1.0;
+        if (sheltered || !nearFrame.has_shadow || nearEdge > 0.84 || nearClip.z <= 0.001 || nearClip.z >= 0.999)
             fallback = hzShadow(p, n, in.clip.xy, fallback, frame, shadow, compare, false, foliage);
         visibility = hzShadow(p, n, in.clip.xy, fallback, nearFrame, nearMap, compare, true, foliage);
+        if (sheltered) visibility = min(visibility, fallback);
     }
     if (frame.dimension == 0 && in.light.y > 0.3 && visibility > 0.0)
         visibility *= shadeCloudShadow(p, sl, cloudShadow);
