@@ -69,3 +69,34 @@ helper = "src/mesh/rain.rs"
 bindings = [
     { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
 ]
+
+[[native.mixin]]
+id = "name_tag_light"
+target = "horizon_client::game::names::Game<'_>::styled_name_tag_quads_into"
+kind = "AFTER_CALL"
+selector = "out.push"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mesh/names.rs"
+bindings = [
+    { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+    { name = "tag", ty = "bool", value = "layouts.is_some()" },
+    { name = "out", ty = "&mut Vec<horizon_client::mesher::Vertex>", value = "out" },
+]
+
+[[native.mixin]]
+id = "horse_contact"
+target = "horizon_client::game::Game<'_>::entity_geometry"
+kind = "AFTER_CALL"
+selector = "self.text_display_geometry"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mesh/contact.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "self" },
+    { name = "camera", ty = "glam::DVec3", value = "camera" },
+    { name = "alpha", ty = "f64", value = "alpha" },
+    { name = "out", ty = "&mut Vec<horizon_client::mesher::Vertex>", value = "&mut out" },
+]
