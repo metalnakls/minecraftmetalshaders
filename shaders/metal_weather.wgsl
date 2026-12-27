@@ -32,7 +32,9 @@ struct MetalWeatherOut {
     let p = position - vec3(slant.x, 0.0, slant.y);
     let phase = weather_phase(animation, bases, snow, weather_time.values);
     let v = entity_vertex(p, uv + phase, 0u, color, light, vec4(0.0));
-    return MetalWeatherOut(v.clip, v.uv, v.color, rect, v.light_color, p, snow, v.fog_distance);
+    let tint = vec4(v.light_fog_y.xyz, v.light_alpha);
+    let fog = vec2(v.back_fog_x.w, v.light_fog_y.w);
+    return MetalWeatherOut(v.clip, v.uv_glint.xy, v.color, rect, tint, p, snow, fog);
 }
 
 fn metal_weather_luma(rgb: vec3<f32>) -> f32 {
